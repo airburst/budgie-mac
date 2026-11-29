@@ -2,6 +2,8 @@ import Foundation
 import SwiftData
 
 /// A transfer is two linked transactions in two accounts (`transferUUID`).
+/// Filing a transaction under "Transfer > <account name>" makes it one too:
+/// the category names the other account.
 public enum Transfers {
     /// The other half of a transfer.
     public static func partner(of transaction: Transaction, in context: ModelContext) -> Transaction? {
@@ -16,6 +18,86 @@ public enum Transfers {
         partner.date = transaction.date
         partner.amount = -transaction.amount
         partner.updatedAt = .now
+    }
+
+    /// The open account a "Transfer > <account name>" category names, unless
+    /// it is `account` itself.
+    public static func account(namedBy category: Category?, otherThan account: Account?, in context: ModelContext) -> Account? {
+        guard let category, category.kind == .transfer, category.parent != nil else { return nil }
+        let accounts = (try? context.fetch(FetchDescriptor<Account>())) ?? []
+        guard let named = accounts.first(where: { !$0.softDeleted && $0.name == category.name }), named !== account else { return nil }
+        return named
+    }
+
+    /// The "Transfer > <account name>" category for an account, when there is one.
+    public static func category(naming account: Account, in context: ModelContext) -> Category? {
+        let categories = (try? context.fetch(FetchDescriptor<Category>())) ?? []
+        return categories.first { $0.kind == .transfer && $0.parent != nil && !$0.softDeleted && $0.name == account.name }
+    }
+
+    /// The other half that `complete` found or made.
+    public struct Completion {
+        public let partner: Transaction
+        /// False when the partner was already in the other account's register.
+        public let created: Bool
+    }
+
+    /// How far apart the two halves of one transfer can be dated when each
+    /// was entered on its own (a payment sent on Friday can land on Monday).
+    static let matchDays = 4
+
+    /// Gives a transaction filed under "Transfer > <account name>" its other
+    /// half in that account. An unlinked entry there with the opposite amount,
+    /// dated within a few days, is the other half; otherwise a new, uncleared
+    /// one is added. Nil when the transaction is linked already or its
+    /// category names no other account.
+    @discardableResult
+    public static func complete(_ transaction: Transaction, in context: ModelContext) -> Completion? {
+        guard transaction.transferUUID == nil, let account = transaction.account,
+              let other = Transfers.account(namedBy: transaction.category, otherThan: account, in: context) else { return nil }
+        func distance(_ candidate: Transaction) -> Int {
+            abs(Day.calendar.dateComponents([.day], from: transaction.date, to: candidate.date).day ?? .max)
+        }
+        let waiting = other.transactions
+            .filter { $0.transferUUID == nil && !$0.isDeleted && $0.amount == -transaction.amount && distance($0) <= matchDays }
+            .min { (distance($0), $0.createdAt) < (distance($1), $1.createdAt) }
+        let partner = waiting ?? Transaction(account: other, date: transaction.date, payee: transaction.payee, amount: -transaction.amount,
+                                             category: category(naming: account, in: context))
+        if waiting == nil {
+            partner.notes = transaction.notes
+            context.insert(partner)
+        }
+        transaction.transferUUID = partner.uuid
+        partner.transferUUID = transaction.uuid
+        return Completion(partner: partner, created: waiting == nil)
+    }
+
+    /// Takes back what `complete` did: a partner it made is deleted, one it
+    /// found is left as it was.
+    public static func undo(_ completion: Completion, of transaction: Transaction, in context: ModelContext) {
+        transaction.transferUUID = nil
+        if completion.created { context.delete(completion.partner) } else { completion.partner.transferUUID = nil }
+    }
+
+    /// Mends one-sided transfers in data from before the category alone made
+    /// a transfer (and from Budgie files): scheduled transactions get their
+    /// transfer account, and transactions their other half. Returns how many
+    /// it changed; a second run changes nothing.
+    @discardableResult
+    public static func repair(in context: ModelContext) -> Int {
+        var changed = 0
+        let schedules = (try? context.fetch(FetchDescriptor<ScheduledTransaction>())) ?? []
+        for schedule in schedules where schedule.transferToAccount == nil {
+            guard let other = account(namedBy: schedule.category, otherThan: schedule.account, in: context) else { continue }
+            schedule.transferToAccount = other
+            changed += 1
+        }
+        let unlinked = (try? context.fetch(FetchDescriptor<Transaction>(predicate: #Predicate { $0.transferUUID == nil },
+                                                                         sortBy: [SortDescriptor(\.date), SortDescriptor(\.createdAt)]))) ?? []
+        for transaction in unlinked where transaction.category?.kind == .transfer {
+            if complete(transaction, in: context) != nil { changed += 1 }
+        }
+        return changed
     }
 }
 

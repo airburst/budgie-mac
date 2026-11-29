@@ -88,6 +88,7 @@ extension AppModel {
         backUp()
         let package = try BudgieImport.read(Data(contentsOf: url))
         let summary = try BudgieImport.replaceAll(in: container.mainContext, with: package)
+        repairTransfers()
         sidebar = .page(.accounts)
         selectedTransactions = []
         return summary

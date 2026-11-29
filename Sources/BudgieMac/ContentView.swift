@@ -31,6 +31,8 @@ struct ContentView: View {
             SeedData.insertIfRequested(into: model)
             // S-015: a first launch with no data gets Budgie's default categories.
             if DefaultCategories.seedIfEmpty(model.container.mainContext) > 0 { try? model.container.mainContext.save() }
+            // Transfers known only by their category get their other side.
+            model.repairTransfers()
             // S-033: auto-post scheduled transactions that are due.
             model.autoPostScheduled()
             // S-052: the chosen appearance and start page.

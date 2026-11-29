@@ -57,6 +57,8 @@ extension AppModel {
             if let uuid = match.matched?.uuid, let transaction = existing[uuid] { book.learn(from: match.row, matched: transaction) }
         }
         var added: [Transaction] = []
+        // Transfer halves the import linked to rows already in another account.
+        var linked: [(Transaction, Transfers.Completion)] = []
         for match in matches where match.checked {
             let row = match.row
             let choice = choices[match.id]
@@ -66,9 +68,10 @@ extension AppModel {
             draft.notes = row.memo ?? ""
             let text = abs(row.amount).formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
             if row.amount < 0 { draft.withdrawal = text } else { draft.deposit = text }
-            if let transaction = try? draft.add(to: account, in: context, locale: Locale(identifier: "en_US_POSIX")) {
+            if let (transaction, completion) = try? draft.addCompleting(to: account, in: context, locale: Locale(identifier: "en_US_POSIX")) {
                 transaction.bankText = row.payee
                 added.append(transaction)
+                if let completion, !completion.created { linked.append((transaction, completion)) }
                 if match.matched == nil {
                     book.learn(imported: row, payee: transaction.payee, category: transaction.category, edited: choice?.edited ?? false)
                 }
@@ -76,7 +79,11 @@ extension AppModel {
         }
         try? context.save()
         sidebar = .account(account.uuid)
-        undoManager?.registerUndo(withTarget: self) { model in model.delete(added, undoManager: nil) }
+        undoManager?.registerUndo(withTarget: self) { model in
+            // Rows that were there before the import stay; the halves it made go with it.
+            for (transaction, completion) in linked { Transfers.undo(completion, of: transaction, in: context) }
+            model.delete(added, undoManager: nil)
+        }
         undoManager?.setActionName("Import \(Words.count(added.count, "Transaction").capitalized)")
     }
 }

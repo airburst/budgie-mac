@@ -65,7 +65,9 @@ public struct ScheduleDraft {
         schedule.amount = amount
         schedule.nextDueDate = nextDue
         schedule.rrule = recurrence.rrule
+        // No account picked: a "Transfer > <account name>" category names it.
         schedule.transferToAccount = transferTo
+            ?? account?.modelContext.flatMap { Transfers.account(namedBy: category, otherThan: account, in: $0) }
         schedule.autoPost = autoPost
         schedule.daysInAdvance = autoPost ? daysInAdvance : nil
         let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)

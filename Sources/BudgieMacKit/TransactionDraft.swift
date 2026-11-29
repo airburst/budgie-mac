@@ -73,10 +73,18 @@ public struct TransactionDraft {
     /// Adds a transaction to `account`, creating a Payee for a new payee name.
     @discardableResult
     public func add(to account: Account, in context: ModelContext, locale: Locale = .current) throws(Problem) -> Transaction {
+        try addCompleting(to: account, in: context, locale: locale).transaction
+    }
+
+    /// `add`, also saying which transfer half a "Transfer > <account name>"
+    /// category found or made in the other account, so Undo can take it back.
+    public func addCompleting(to account: Account, in context: ModelContext,
+                              locale: Locale = .current) throws(Problem) -> (transaction: Transaction, completion: Transfers.Completion?) {
         let amount = try amount(locale: locale).get()
         let transaction = Transaction(account: account, date: date, payee: cleanPayee, amount: amount, category: category)
         apply(notesAndCleared: transaction)
         context.insert(transaction)
+        var completion: Transfers.Completion?
         if let other = transferAccount, other !== account {
             // The other half: same date, payee, notes and status; the opposite amount.
             let partner = Transaction(account: other, date: date, payee: cleanPayee, amount: -amount)
@@ -84,16 +92,16 @@ public struct TransactionDraft {
             transaction.transferUUID = partner.uuid
             partner.transferUUID = transaction.uuid
             // Budgie files transfers under "Transfer > <account name>"; keep that when those categories exist.
-            let categories = (try? context.fetch(FetchDescriptor<Category>())) ?? []
-            func transferCategory(_ name: String) -> Category? {
-                categories.first { $0.kind == .transfer && $0.parent != nil && !$0.softDeleted && $0.name == name }
-            }
-            if transaction.category == nil { transaction.category = transferCategory(other.name) }
-            partner.category = transferCategory(account.name)
+            if transaction.category == nil { transaction.category = Transfers.category(naming: other, in: context) }
+            partner.category = Transfers.category(naming: account, in: context)
             context.insert(partner)
+            completion = Transfers.Completion(partner: partner, created: true)
+        } else {
+            // No account picked: a "Transfer > <account name>" category names it.
+            completion = Transfers.complete(transaction, in: context)
         }
         rememberPayee(in: context)
-        return transaction
+        return (transaction, completion)
     }
 
     /// Writes the draft into an existing transaction.

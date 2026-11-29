@@ -148,4 +148,86 @@ struct DeletionTests {
         #expect(Transfers.partner(of: restored, in: context)?.account?.name == "Saver")
         #expect(current.balance == -105 && saver.balance == 100)
     }
+
+    /// Two accounts and their "Transfer > <account name>" categories.
+    private func book() -> (joint: Account, current: Account, toCurrent: BudgieMacKit.Category, toJoint: BudgieMacKit.Category) {
+        let joint = Account(name: "Joint"), current = Account(name: "Current")
+        let parent = Category(name: "Transfer", kind: .transfer)
+        let toCurrent = Category(name: "Current", kind: .transfer, parent: parent)
+        let toJoint = Category(name: "Joint", kind: .transfer, parent: parent)
+        [joint, current].forEach(context.insert)
+        [parent, toCurrent, toJoint].forEach(context.insert)
+        return (joint, current, toCurrent, toJoint)
+    }
+
+    private func day(_ text: String) -> Date { Day.parse(text)! }
+
+    @Test("Filing a transaction under Transfer > Account adds the other half to that account")
+    func categoryMakesTransfer() throws {
+        let (joint, current, toCurrent, toJoint) = book()
+        var draft = TransactionDraft(date: day("2026-11-26"))
+        draft.payee = "Mark"
+        draft.withdrawal = "400"
+        draft.category = toCurrent
+        draft.cleared = true
+        let (out, completion) = try draft.addCompleting(to: joint, in: context, locale: Locale(identifier: "en_GB"))
+        let into = try #require(Transfers.partner(of: out, in: context))
+        #expect(completion?.created == true && completion?.partner === into)
+        #expect(into.account === current && into.amount == 400 && into.payee == "Mark" && into.category === toJoint)
+        #expect(!into.cleared, "the other account's statement has not shown it yet")
+        #expect(joint.balance == -400 && current.balance == 400)
+        // Undo takes the other half away again.
+        Transfers.undo(try #require(completion), of: out, in: context)
+        try context.save()
+        #expect(out.transferUUID == nil && current.balance == 0)
+    }
+
+    @Test("A transfer category finds the half that is already in the other account")
+    func categoryLinksExisting() throws {
+        let (joint, current, toCurrent, _) = book()
+        let arrived = Transaction(account: current, date: day("2026-03-28"), payee: "Mark", amount: 350)
+        let unrelated = Transaction(account: current, date: day("2026-04-20"), payee: "Mark", amount: 350)
+        [arrived, unrelated].forEach(context.insert)
+        let sent = Transaction(account: joint, date: day("2026-03-26"), payee: "Mark", amount: -350, category: toCurrent)
+        context.insert(sent)
+        let completion = try #require(Transfers.complete(sent, in: context))
+        #expect(!completion.created && completion.partner === arrived)
+        #expect(sent.transferUUID == arrived.uuid && arrived.transferUUID == sent.uuid && unrelated.transferUUID == nil)
+        #expect(current.transactions.count == 2 && Day.string(arrived.date) == "2026-03-28")
+        #expect(Transfers.complete(sent, in: context) == nil)
+        Transfers.undo(completion, of: sent, in: context)
+        #expect(arrived.transferUUID == nil && current.transactions.count == 2)
+    }
+
+    @Test("Repair gives one-sided transfers and schedules their other side, once")
+    func repair() throws {
+        let (joint, current, toCurrent, _) = book()
+        let sent = Transaction(account: joint, date: day("2026-11-26"), payee: "Mark", amount: -400, category: toCurrent)
+        let own = Transaction(account: current, date: day("2026-11-26"), payee: "Odd", amount: -5, category: toCurrent)
+        let monthly = ScheduledTransaction(account: joint, payee: "Mark", amount: -400, rrule: "FREQ=MONTHLY;BYMONTHDAY=26")
+        monthly.category = toCurrent
+        monthly.nextDueDate = day("2026-12-26")
+        [sent, own].forEach(context.insert)
+        context.insert(monthly)
+        #expect(Transfers.repair(in: context) == 2)
+        #expect(monthly.transferToAccount === current)
+        #expect(Transfers.partner(of: sent, in: context)?.account === current && current.balance == 395)
+        #expect(own.transferUUID == nil, "a category naming the transaction's own account is no transfer")
+        #expect(Transfers.repair(in: context) == 0)
+        let rows = Forecast.rows(for: current, schedules: [monthly], through: day("2027-01-31"), today: day("2026-11-29"))
+        #expect(rows.map(\.amount) == [400, 400] && rows.allSatisfy(\.isTransfer))
+    }
+
+    @Test("A schedule filed under Transfer > Account transfers to that account")
+    func scheduleCategory() throws {
+        let (joint, current, toCurrent, _) = book()
+        var draft = ScheduleDraft(account: joint)
+        draft.payee = "Mark"
+        draft.withdrawal = "400"
+        draft.category = toCurrent
+        let schedule = try draft.make(in: context, locale: Locale(identifier: "en_GB"))
+        #expect(schedule.transferToAccount === current)
+        let made = try #require(try Scheduling.record(schedule, in: context, locale: Locale(identifier: "en_GB")))
+        #expect(Transfers.partner(of: made, in: context)?.account === current && current.transactions.count == 1)
+    }
 }

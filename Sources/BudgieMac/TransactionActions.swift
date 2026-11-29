@@ -22,7 +22,7 @@ extension AppModel {
     @discardableResult
     func addTransaction(_ draft: TransactionDraft, to account: Account, undoManager: UndoManager?) throws(TransactionDraft.Problem) -> Transaction {
         let context = container.mainContext
-        let transaction = try draft.add(to: account, in: context)
+        let (transaction, completion) = try draft.addCompleting(to: account, in: context)
         // S-024: a row added while reconciling arrives ticked.
         let tick = reconcileFor == account.uuid && transaction.date <= (account.pendingReconcileDate ?? .distantPast)
         if tick { transaction.cleared = true }
@@ -32,6 +32,8 @@ extension AppModel {
         selectedTransactions = [transaction.persistentModelID]
         undoManager?.registerUndo(withTarget: self) { model in
             model.selectedTransactions.remove(transaction.persistentModelID)
+            // The other half of a transfer goes too, unless it was there before.
+            if let completion { Transfers.undo(completion, of: transaction, in: context) }
             context.delete(transaction)
             try? context.save()
         }
@@ -49,16 +51,25 @@ extension AppModel {
         let payeeBefore = transaction.payee, categoryBefore = transaction.category
         try draft.apply(to: transaction, in: context)
         Transfers.syncPartner(of: transaction, in: context)
+        // Filing it under "Transfer > <account name>" gives it its other half.
+        let completion = Transfers.complete(transaction, in: context)
         // S-063: changing an imported transaction teaches the next import.
         let relearned = ImportRuleBook(context: context).relearn(transaction, was: payeeBefore, categoryBefore)
         try? context.save()
         undoManager?.registerUndo(withTarget: self) { _ in
             if relearned { ImportRuleBook(context: context).unlearn(transaction, was: payeeBefore, categoryBefore) }
+            if let completion { Transfers.undo(completion, of: transaction, in: context) }
             before.restore(transaction, in: context)
             if let partner, let partnerBefore { partnerBefore.restore(partner, in: context) }
             try? context.save()
         }
         undoManager?.setActionName("Edit Transaction")
+    }
+
+    /// At launch and after loading a file: one-sided transfers get their other side.
+    func repairTransfers() {
+        let context = container.mainContext
+        if Transfers.repair(in: context) > 0 { try? context.save() }
     }
 }
 

@@ -180,6 +180,36 @@ enum SelfTest {
                 check("Finish reconciles and clears the pending statement", wallet.pendingReconcileDate == nil && wallet.lastReconciled != nil)
             }
 
+            // S-014: a transaction filed under "Transfer > <account name>" lands in both registers.
+            let pot = Account(name: "Self-test Pot")
+            let transferParent = Category(name: "Self-test Transfer", kind: .transfer)
+            let toPot = Category(name: "Self-test Pot", kind: .transfer, parent: transferParent)
+            context.insert(pot)
+            context.insert(transferParent)
+            context.insert(toPot)
+            var move = spend.with(withdrawal: "40")
+            move.category = toPot
+            let undoMove = UndoManager()
+            if let sent = try? model.addTransaction(move, to: wallet, undoManager: undoMove) {
+                let arrived = Transfers.partner(of: sent, in: context)
+                check("a transfer category adds the other half to the named account",
+                      arrived?.account === pot && arrived?.amount == 40 && pot.balance == 40)
+                undoMove.undo()
+                check("Undo Add Transaction takes both halves away", pot.transactions.isEmpty)
+            }
+            var standing = ScheduleDraft(account: wallet)
+            standing.payee = "Self-test Standing Order"
+            standing.withdrawal = "40"
+            standing.category = toPot
+            standing.nextDue = Day.parse("2030-01-20")!
+            standing.recurrence.frequency = .monthly
+            standing.recurrence.monthDays = [20]
+            model.save(standing, editing: nil, undoManager: nil)
+            let potRows = Forecast.rows(for: pot, schedules: (try? context.fetch(FetchDescriptor<ScheduledTransaction>())) ?? [],
+                                        through: Day.parse("2030-01-31")!)
+            check("a schedule with a transfer category shows as a deposit in the other account's forecast",
+                  potRows.count == 1 && potRows.first?.amount == 40, "\(potRows.map { "\(Day.string($0.date)) \($0.amount)" })")
+
             // M4: add a schedule, record it, skip it, pause it.
             var scheduleDraft = ScheduleDraft(account: wallet)
             scheduleDraft.payee = "Self-test Subscription"

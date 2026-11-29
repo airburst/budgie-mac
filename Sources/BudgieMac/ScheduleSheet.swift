@@ -37,6 +37,10 @@ struct ScheduleSheet: View {
                     Text("None").tag(Category?.none)
                     ForEach(Suggestions.categories(categories, matching: "")) { Text($0.path).tag(Category?.some($0)) }
                 }
+                // A "Transfer > <account name>" category names the other account.
+                .onChange(of: draft.category) { _, category in
+                    if let other = Transfers.account(namedBy: category, otherThan: draft.account, in: context) { draft.transferTo = other }
+                }
                 Picker("Transfer", selection: $draft.transferTo) {
                     Text("None").tag(Account?.none)
                     ForEach(accounts.filter { $0 !== draft.account }) { Text($0.name).tag(Account?.some($0)) }

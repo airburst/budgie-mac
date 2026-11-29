@@ -63,6 +63,7 @@ final class ImportFlow {
     func replace(with request: Pending, in model: AppModel) {
         do {
             let summary = try BudgieImport.replaceAll(in: model.container.mainContext, with: request.package)
+            model.repairTransfers()
             model.sidebar = .page(.accounts)
             let text = "Imported \(Words.count(summary.accounts, "account")) and \(Words.count(summary.transactions, "transaction")) from Budgie."
             banner = text
