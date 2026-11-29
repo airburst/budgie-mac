@@ -1,5 +1,9 @@
 # BudgieMac changelog
 
+## 1.2.3
+
+- The scheduled transaction sheet opens tall enough to show the whole form
+
 ## 1.2.2
 
 - Transfers filed under Transfer > Account show in both accounts
