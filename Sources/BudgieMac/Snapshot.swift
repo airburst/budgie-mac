@@ -326,7 +326,11 @@ enum Snapshot {
     /// permission for the app that started this one (your terminal, or Claude).
     /// Without it, falls back to drawing the view hierarchy, which leaves
     /// sidebars and glass blank.
-    /// `withSheet` captures the window's attached sheet or alert (a window of its own) instead.
+    /// `withSheet` captures the window's attached sheet or alert (a window of its own) instead,
+    /// in the fallback too.
+    /// Set once screencapture has failed three times: no Screen Recording permission.
+    private static var screencaptureFailed = false
+
     private static func capture(to path: String, window: NSWindow? = nil, withSheet: Bool = false) {
         // Another app can hide this one while snapshots run (computer use hides
         // apps it does not control). Hidden windows cannot be captured.
@@ -342,23 +346,26 @@ enum Snapshot {
         GridProbes.shared.write(to: path.replacingOccurrences(of: ".png", with: "-layout.json"), window: size)
         try? FileManager.default.removeItem(atPath: path)
         // The first capture of a run sometimes misses the window. Try three times.
-        for _ in 1...3 {
+        // The sheet or alert is a window of its own; both ways of capturing take it.
+        let sheet = withSheet ? window.attachedSheet ?? NSApp.windows.first(where: { $0.isSheet && $0.isVisible }) : nil
+        if withSheet, sheet == nil { print("SNAPSHOT no sheet for \(path), capturing the window") }
+        let target = sheet ?? window
+        // The first capture of a run sometimes misses the window. Try three
+        // times, or once when screencapture has already failed this run.
+        for _ in 1...(screencaptureFailed ? 1 : 3) {
             let shot = Process()
             shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            if withSheet, let sheet = window.attachedSheet ?? NSApp.windows.first(where: { $0.isSheet && $0.isVisible }) {
-                shot.arguments = ["-x", "-o", "-l", String(sheet.windowNumber), path]
-            } else {
-                shot.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
-            }
+            shot.arguments = ["-x", "-o", "-l", String(target.windowNumber), path]
             try? shot.run()
             shot.waitUntilExit()
             if FileManager.default.fileExists(atPath: path) {
                 print("SNAPSHOT \(path)")
                 return
             }
-            Thread.sleep(forTimeInterval: 0.5)
+            if !screencaptureFailed { Thread.sleep(forTimeInterval: 0.5) }
         }
-        guard let view = window.contentView?.superview ?? window.contentView,
+        screencaptureFailed = true
+        guard let view = target.contentView?.superview ?? target.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         if let data = rep.representation(using: .png, properties: [:]) {
