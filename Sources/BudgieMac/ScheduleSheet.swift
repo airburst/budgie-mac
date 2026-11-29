@@ -89,7 +89,8 @@ struct ScheduleSheet: View {
             }
         }
         .frame(width: 480)
-        .frame(minHeight: 520)
+        // The monthly form with its day grid is the tallest; it opens whole on most displays.
+        .fitsContent(max: 900)
         .onAppear {
             guard !loaded else { return }
             loaded = true
