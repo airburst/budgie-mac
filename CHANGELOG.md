@@ -1,5 +1,9 @@
 # BudgieMac changelog
 
+## 1.2.2
+
+- Transfers filed under Transfer > Account show in both accounts
+
 ## 1.2.1
 
 - Fix the QIF review sheet freezing when you scroll it
