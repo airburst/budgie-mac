@@ -1,5 +1,9 @@
 # BudgieMac changelog
 
+## 1.2.4
+
+- Reconcile shows the right last balance after reconciling twice on one statement date
+
 ## 1.2.3
 
 - The scheduled transaction sheet opens tall enough to show the whole form
