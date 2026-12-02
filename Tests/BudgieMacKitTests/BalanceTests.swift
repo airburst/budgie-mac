@@ -48,6 +48,19 @@ struct BalanceTests {
         #expect(account.lastReconciled.map(Day.string) == "2026-09-22")
     }
 
+    @Test("Reconciling twice on one statement date shows the later one", arguments: [false, true])
+    func sameDayReconciliations(laterFirst: Bool) throws {
+        let account = Account(name: "Joint")
+        context.insert(account)
+        let day = Day.parse("2026-12-01")!
+        let earlier = AccountReconciliation(account: account, date: day, balance: 1723)
+        earlier.createdAt = Date(timeIntervalSince1970: 1_000)
+        let later = AccountReconciliation(account: account, date: day, balance: 1423)
+        later.createdAt = Date(timeIntervalSince1970: 2_000)
+        (laterFirst ? [later, earlier] : [earlier, later]).forEach(context.insert)
+        #expect(account.latestReconciliation?.balance == 1423)
+    }
+
     @Test("Totals are added up per currency")
     func totals() throws {
         let gbp1 = Account(name: "A", openingBalance: 100), gbp2 = Account(name: "B", openingBalance: -30)

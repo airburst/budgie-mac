@@ -32,7 +32,7 @@ struct ReconcileStartSheet: View {
         Form {
             if let account = accounts.first {
                 Section {
-                    if let last = account.reconciliations.max(by: { $0.date < $1.date }) {
+                    if let last = account.latestReconciliation {
                         LabeledContent("Last Reconciled", value: "\(Day.formatted(last.date, .abbreviated)) · \(Money.string(last.balance, currency: account.currency))")
                     } else {
                         LabeledContent("Last Reconciled", value: "Never")

@@ -25,9 +25,15 @@ public extension Account {
         return creditLimit + balance
     }
 
+    /// The latest reconciliation: the latest statement date, and on the same
+    /// date the one saved last (reconciling twice in a day keeps both).
+    var latestReconciliation: AccountReconciliation? {
+        reconciliations.max { ($0.date, $0.createdAt) < ($1.date, $1.createdAt) }
+    }
+
     /// The statement date of the latest reconciliation.
     var lastReconciled: Date? {
-        reconciliations.map(\.date).max()
+        latestReconciliation?.date
     }
 
     /// "•• 4321": account numbers are masked everywhere but the account form.
