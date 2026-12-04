@@ -30,6 +30,9 @@ public enum SyncServerError: Error, Equatable, Sendable, CustomStringConvertible
     /// The server address isn't usable (not https).
     case badAddress(String)
 
+    /// The `offline` reason for a request that timed out.
+    static let timedOut = "timed out"
+
     /// What the app does about it (SPEC 10.6).
     public enum Kind: String, Sendable {
         case offline, rateLimited, dailyLimit, updateNeeded, disconnected, dataReset, badCode, error
@@ -143,6 +146,14 @@ public struct SyncResponse: Equatable, Sendable {
     public let more: Bool
     public let pull: [SyncEnvelope]
     public let rejected: [SyncRejection]
+
+    public init(formatVersion: Int, cursor: String, more: Bool, pull: [SyncEnvelope], rejected: [SyncRejection]) {
+        self.formatVersion = formatVersion
+        self.cursor = cursor
+        self.more = more
+        self.pull = pull
+        self.rejected = rejected
+    }
 }
 
 public struct SyncServer: Sendable {
@@ -240,7 +251,7 @@ public struct SyncServer: Sendable {
         do {
             (data, response) = try await session.data(for: request)
         } catch let error as URLError {
-            throw .offline(error.code == .timedOut ? "timed out" : error.localizedDescription)
+            throw .offline(error.code == .timedOut ? SyncServerError.timedOut : error.localizedDescription)
         } catch {
             throw .offline(error.localizedDescription)
         }

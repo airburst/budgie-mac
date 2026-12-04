@@ -204,10 +204,16 @@ Depends: S-068, S-070
 Acceptance:
 - [unit] Seal, push, pull, apply and acknowledge as SPEC 10: pushes of at most 50 rows; a push the server can't finish (5xx or a network error) is split in half and sent again, down to 10 rows; never split on a timeout or the daily limit.
 - [unit] All pull pages are collected first and applied in one save; a failure part way through leaves the store and the cursor unchanged.
-- [unit] Apply follows SPEC 8.1 to 8.8: last write wins by HLC, the table order, a second pass for category parents and transfer links, references resolved by uuid, and an invalid row in a pull skipped and logged.
+- [unit] Apply follows SPEC 8.1 to 8.7: last write wins by HLC, the table order, a second pass for category parents and transfer links, references resolved by uuid, and an invalid row in a pull fails the round by table and id (SPEC 8.7; the web app does the same) with nothing applied.
 - [unit] Rows applied from a pull are clean and sealed and are not sent back. They are written through `SyncTracker.engineWrite` (S-067) and get a fresh `syncDigest`.
 - [unit] Every shared test case for the cycle passes (S-068).
-Status: todo
+Status: done (`SyncEngine.swift`, `SyncEngineTests` with an in-memory `FakeSyncServer`, `SyncMergeHarness` runs the 6 cycle fixtures, 3 self-test checks). Notes for later stories:
+- `SyncEngine(context:tracker:server:token:)` on the main context; `sync()` runs up to 3 rounds and records `lastSyncedAt` or `lastError` in the sync state, then rethrows. `onProgress` reports sent, to send and received per round (S-074, S-075). It throws `SyncEngineError.notConfigured` (sync off or no device id), `.notStarted` (no cursor), `.formatTooNew` (S-076's "update needed"), `SyncServerError` (S-076 maps its `kind`) and `SyncRowError` (apply failed, cursor unchanged).
+- The story first said an invalid pulled row is skipped and logged. SPEC 8.7 says it fails the apply like a missing reference, and the web app does that, so BudgieMac does too.
+- A pulled delete of a hard-deleted table removes the row and keeps a clean `SyncDeletedRow`. An undelete brings the row back from the payload and drops the record.
+- A pulled envelope delete also deletes the envelope's category links, allocations and moves, as local deletes the next round sends (the web app never deletes an envelope; only an import could). A live row arriving that points at an envelope this Mac only has as a deleted row fails with `missing_reference`, since BudgieMac can't link to a deleted row.
+- S-072 adds natural-key resolution inside the apply (payees, envelope categories, allocations) and the transfer-pair rule after it. Until then a pulled payee with the name of a different local payee may merge through `@Attribute(.unique)` (not yet tested).
+- S-074 must decide how Start leaves unsent deleted rows (the web app's `includeUnsentReferences`): today every dirty `SyncDeletedRow` is pushed.
 
 ### S-072 Clashes, transfers and auto-posted transactions
 As the user, when two devices add the same payee, budget amount or envelope category while offline, I end up with one, and a scheduled transaction posted on two devices appears once.

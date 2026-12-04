@@ -380,6 +380,18 @@ final class SyncReferences {
 
     func find<T: SyncedRow>(_ type: T.Type, _ uuid: UUID) -> T? { index(type)[uuid] as? T }
 
+    /// The row of `table` with this id, if this Mac has it.
+    func find(table: String, _ uuid: UUID) -> (any SyncedRow)? {
+        guard let model = SyncTables.models[table] else { return nil }
+        func open<T: SyncedRow>(_ type: T.Type) -> (any SyncedRow)? { find(type, uuid) }
+        return open(model)
+    }
+
+    /// A row deleted while writing a pull: nothing may point at it any more.
+    func unregister(_ row: any SyncedRow) {
+        indexes[type(of: row).syncTable]?[row.uuid] = nil
+    }
+
     /// Rows inserted while writing a pull, so later rows can point at them.
     func register(_ row: any SyncedRow) {
         func add<T: SyncedRow>(_ row: T) {

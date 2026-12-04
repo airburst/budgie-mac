@@ -447,6 +447,37 @@ enum SelfTest {
             try? context.save()
             check("deleting a row with sync on keeps its delete to send",
                   ((try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? []).contains { $0.uuid == autosavedUUID && $0.tableName == "payees" })
+            // S-071: one sync round against a scripted server: local changes go, a pulled row arrives clean.
+            syncState.deviceID = "3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47"
+            syncState.cursor = "0"
+            let toSend = Payee(name: "Self-test Sync")
+            context.insert(toSend)
+            try? context.save()
+            let pulledID = UUID()
+            let pulledText = pulledID.uuidString.lowercased()
+            let pulledFields = try? SyncCodec.fields(table: "payees", publicId: pulledText, [
+                "publicId": pulledText, "createdAt": "2026-11-22 10:00:00", "updatedAt": "2026-11-22 10:00:00",
+                "deletedAt": NSNull(), "name": "Self-test Pulled", "categoryPublicId": NSNull(), "amount": NSNull(),
+            ])
+            let other = HLC(wall: 1_795_342_800_000, counter: 0, deviceID: "9d2f4b61-0c3e-4a5d-8f7a-6b1c2d3e4f50")
+            let pulled = other.flatMap { hlc in pulledFields.map { SyncEnvelope(hlc: hlc, payload: $0) } }
+            var pushed: [SyncEnvelope] = []
+            let engine = SyncEngine(context: context, tracker: model.syncTracker, transport: { _, push in
+                pushed += push
+                return SyncResponse(formatVersion: SyncContract.formatVersion, cursor: "1:1", more: false, pull: pulled.map { [$0] } ?? [], rejected: [])
+            })
+            let synced = (try? await engine.sync()) != nil
+            check("a sync sends the changes made here, deletes included",
+                  synced && Set(pushed.map(\.publicId)) == [toSend.uuid, autosavedUUID] && pushed.first { $0.publicId == autosavedUUID }?.deleted == true)
+            let pulledRow = ((try? context.fetch(FetchDescriptor<Payee>())) ?? []).first { $0.uuid == pulledID }
+            try? context.save()
+            check("a sync brings in other devices' rows, clean and not sent back", pulledRow != nil && pulledRow?.syncDirty == false
+                  && (try? context.fetchCount(FetchDescriptor<Payee>(predicate: #Predicate { $0.syncDirty }))) == 0
+                  && (try? context.fetchCount(FetchDescriptor<SyncDeletedRow>(predicate: #Predicate { $0.syncDirty }))) == 0)
+            check("a sync stores the server's cursor", SyncState.current(in: context)?.cursor == "1:1" && SyncState.current(in: context)?.lastSyncedAt != nil)
+            context.delete(toSend)
+            if let pulledRow { context.delete(pulledRow) }
+            try? context.save()
             // S-070: the app keeps a device token in the Keychain (a test service, never the real token).
             let keychain = SyncKeychain(service: "net.fairhursts.budgiemac.sync.selftest")
             try? keychain.save(DeviceToken("self-test-token"))

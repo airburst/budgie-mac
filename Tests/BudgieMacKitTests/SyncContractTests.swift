@@ -35,12 +35,6 @@ enum SyncFixtures {
     /// A fixture that is neither run nor listed here fails, so a new upstream
     /// fixture is never silently ignored.
     static let pending: [String: String] = [
-        "remote-newer-wins": "S-071 (sync cycle)",
-        "remote-older-ignored": "S-071 (sync cycle)",
-        "equal-hlc-ignored": "S-071 (sync cycle)",
-        "remote-delete": "S-071 (sync cycle)",
-        "remote-undelete-beats-older-delete": "S-071 (sync cycle)",
-        "local-dirty-sealed-and-pushed": "S-071 (sync cycle)",
         "transfer-one-leg-deleted-remotely": "S-072 (transfer pairs)",
         "ids": "S-072 (auto-post ids)",
         "payee-collision-local-keeps-key": "S-072 (natural keys)",
@@ -57,9 +51,16 @@ enum SyncFixtures {
         "budget-allocation-key-held-by-deleted-row": "S-072 (natural keys)",
     ]
 
+    /// The merge fixtures BudgieMac's engine runs (S-071).
+    static let running: Set<String> = [
+        "remote-newer-wins", "remote-older-ignored", "equal-hlc-ignored", "remote-delete",
+        "remote-undelete-beats-older-delete", "local-dirty-sealed-and-pushed",
+    ]
+
     /// Runs one fixture against BudgieMac's engine; nil while it can't.
-    static func runner(for id: String) -> ((_ fixture: [String: Any]) throws -> Void)? {
-        nil
+    static func runner(for id: String) -> (@MainActor (_ fixture: [String: Any]) async throws -> Void)? {
+        guard running.contains(id) else { return nil }
+        return { @MainActor fixture in try await SyncMergeHarness.run(fixture) }
     }
 }
 
@@ -133,14 +134,15 @@ struct SyncContractTests {
         }
     }
 
+    @MainActor
     @Test("Shared fixture", arguments: SyncFixtures.ids)
-    func run(_ id: String) throws {
+    func run(_ id: String) async throws {
         guard let runner = SyncFixtures.runner(for: id) else {
             let reason = "not run yet: \(SyncFixtures.pending[id] ?? "no runner and not listed as pending")"
             // `swift test` reports a cancelled case as passed, so name it here too.
             print("SKIPPED sync fixture \(id): \(reason)")
             try Test.cancel(Comment(rawValue: reason))
         }
-        try runner(try SyncFixtures.json(id))
+        try await runner(try SyncFixtures.json(id))
     }
 }
