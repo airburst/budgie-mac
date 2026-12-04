@@ -112,6 +112,10 @@ final class AppModel {
     /// Add a Device: the code, while its sheet is open.
     var syncDeviceCode: SyncDeviceCode?
     var syncMakingCode = false
+    /// S-078: why Stop Syncing, Sign Out or Delete Cloud Data failed, or what Delete did.
+    var syncStopProblem: String?
+    var syncStopResult: String?
+    var syncStopBusy = false
     @ObservationIgnored var syncController: SyncController?
     @ObservationIgnored var syncScheduler: SyncScheduler?
     /// Opens Settings, for menu commands (they can't read the environment).

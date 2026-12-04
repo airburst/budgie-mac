@@ -141,6 +141,12 @@ public struct SyncDataDeletion: Equatable, Sendable, Decodable {
     public let deletedRows: Int
     public let deletedSnapshots: Int
     public let timeTravelRetentionDays: Int
+
+    public init(deletedRows: Int, deletedSnapshots: Int, timeTravelRetentionDays: Int) {
+        self.deletedRows = deletedRows
+        self.deletedSnapshots = deletedSnapshots
+        self.timeTravelRetentionDays = timeTravelRetentionDays
+    }
 }
 
 /// A pushed envelope the server refused (SPEC 9.3).

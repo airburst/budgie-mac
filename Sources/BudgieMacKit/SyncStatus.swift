@@ -16,6 +16,9 @@ import SwiftData
 // | 401 bad_token / revoked                       | disconnected     | yes   |
 // | 409 data_reset                                | cloudDataDeleted | yes   |
 //
+// Stop Syncing (S-078) is `stopped`, not a failure: nothing runs, changes
+// are still recorded.
+//
 // Unlike the web app, a stop doesn't turn `enabled` off: BudgieMac only
 // tracks changes while sync is on, and changes made while stopped must still
 // be sent once it carries on. A stopped state just keeps syncs from running.
@@ -27,6 +30,8 @@ public enum SyncStatusState: String, Sendable, CaseIterable {
     case off
     /// Connected, but not Started or Joined.
     case notStarted
+    /// Stop Syncing on this Mac (S-078).
+    case stopped
     case synced, pending, offline, error, clockAhead, dailyLimit, updateNeeded, disconnected, cloudDataDeleted
 
     /// States that stop syncing until the user acts (or, for an update, the app changes).
@@ -37,6 +42,7 @@ public enum SyncStatusState: String, Sendable, CaseIterable {
         switch self {
         case .off: "Off"
         case .notStarted: "Connected"
+        case .stopped: "Stopped on this Mac"
         case .synced: "Up to date"
         case .pending: "Changes waiting to upload"
         case .offline: "Offline"
@@ -75,7 +81,7 @@ public struct SyncStatusView: Equatable, Sendable {
     /// The window's status item: nil until sync has started.
     public var indicator: (symbol: String, label: String)? {
         switch state {
-        case .off, .notStarted: nil
+        case .off, .notStarted, .stopped: nil
         case .synced: ("checkmark.icloud", "Synced")
         case .pending: ("arrow.triangle.2.circlepath.icloud", "Waiting \(pendingCount)")
         case .offline: ("icloud.slash", "Offline")
@@ -100,6 +106,7 @@ public enum SyncStatus {
         guard let state = SyncState.current(in: context), state.enabled, state.deviceID != nil else { return SyncStatusView(state: .off) }
         guard state.cursor != nil else { return SyncStatusView(state: .notStarted) }
         let pending = pendingCount(in: context)
+        if state.stopped { return SyncStatusView(state: .stopped, pendingCount: pending, lastSyncedAt: state.lastSyncedAt) }
         let error = state.errorState.flatMap(SyncStatusState.init(rawValue:))
         let retryAt = state.retryAt.flatMap { $0 > now ? $0 : nil }
         return SyncStatusView(state: error ?? (pending > 0 ? .pending : .synced), pendingCount: pending,
@@ -144,6 +151,8 @@ public enum SyncStatus {
             return "This version of BudgieMac is too old to sync. Update it with Check for Updates…, then sync again."
         case .disconnected:
             return "This Mac was disconnected from sync. Connect it again with a new code in Settings > Sync."
+        case .cloudDataDeleted:
+            return "The cloud data was deleted from another device, so sync has stopped on this Mac. Set it up again in Settings > Sync."
         case .dailyLimit:
             guard let retryAt else { return "The sync service has reached its daily limit. BudgieMac will try again later." }
             var style = Date.FormatStyle(date: .omitted, time: .shortened)
@@ -218,7 +227,8 @@ public final class SyncController {
     }
 
     private func cycle() async -> SyncStatusView {
-        guard let state = SyncState.current(in: context), state.enabled, state.deviceID != nil, state.cursor != nil else { return status }
+        guard let state = SyncState.current(in: context), state.enabled, state.deviceID != nil, state.cursor != nil,
+              !state.stopped else { return status }
         if let stopped = state.errorState.flatMap(SyncStatusState.init(rawValue:)), stopped.stops {
             guard stopped == .updateNeeded, let required = state.requiredFormat, SyncContract.formatVersion >= required else { return status }
         }

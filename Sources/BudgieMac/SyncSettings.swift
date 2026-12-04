@@ -75,7 +75,13 @@ struct SyncSettings: View {
             }
             if started { startedRows(state) }
         }
-        if started {
+        if started && model.syncStatus.state == .cloudDataDeleted {
+            Section {
+                LabeledContent("The cloud data was deleted, so sync has stopped on this Mac. Set it up again to upload this Mac's budget, or to join a budget another device has uploaded since.") {
+                    Button("Set Up Again") { Task { await model.setUpSyncAgain() } }
+                }
+            }
+        } else if started && model.syncStatus.state != .stopped {
             Section {
                 LabeledContent("Send your changes and get other devices' now.") {
                     Button(model.syncing ? "Syncing…" : "Sync Now") { model.syncNow() }
@@ -87,6 +93,7 @@ struct SyncSettings: View {
             }
         }
         if model.syncRun == nil { devices(state) }
+        if model.syncRun == nil { stopping(state, started: started) }
         if let run = model.syncRun {
             Section { SyncProgressPanel(run: run) }
         } else if state.cursor == nil {
@@ -107,7 +114,8 @@ struct SyncSettings: View {
         let status = model.syncStatus
         LabeledContent("Last Synced", value: status.lastSyncedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
         LabeledContent("Changes Waiting", value: status.pendingCount.formatted())
-        if status.lastError != nil {
+        // Cloud data deleted has its own section with Set Up Again.
+        if status.lastError != nil && status.state != .cloudDataDeleted {
             LabeledContent("Last Error") {
                 Text(SyncStatus.notice(status.state, retryAt: status.retryAt) ?? SyncSettings.errorText(status))
                     .foregroundStyle(.red)
@@ -162,6 +170,53 @@ struct SyncSettings: View {
             }
         }
         .task(id: state.deviceID) { await model.loadSyncDevices() }
+    }
+
+    /// S-078: the three ways to stop, and what each keeps and removes.
+    @ViewBuilder
+    private func stopping(_ state: SyncState, started: Bool) -> some View {
+        let stopped = model.syncStatus.state == .stopped
+        Section {
+            if started && model.syncStatus.state != .cloudDataDeleted {
+                stopRow(title: "Stop Syncing on This Mac",
+                        keeps: "your budget on this Mac, this Mac's connection and the cloud copy. Changes you make are sent when you turn sync back on, with no code.",
+                        removes: "nothing.") {
+                    Button(stopped ? "Turn Sync Back On" : "Stop Syncing") { Task { await model.setSyncStopped(!stopped) } }
+                }
+            }
+            stopRow(title: "Sign Out This Mac",
+                    keeps: "your budget on this Mac and the cloud copy.",
+                    removes: "this Mac's connection, and this Mac from your device list. You'll need a new code to connect again.") {
+                Button("Sign Out…") { model.confirmSignOut(in: NSApp.keyWindow) }
+            }
+            stopRow(title: "Delete Cloud Data",
+                    keeps: "your budget on this Mac.",
+                    removes: "the copy of your budget on the sync server and its nightly server backups. Sync stops here and on your other devices.") {
+                Button("Delete Cloud Data…", role: .destructive) { model.confirmDeleteCloudData(in: NSApp.keyWindow) }
+            }
+        } header: {
+            Text("Stop Syncing")
+        } footer: {
+            if let problem = model.syncStopProblem {
+                Label(problem, systemImage: "exclamationmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let result = model.syncStopResult {
+                Text(result).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .disabled(model.syncStopBusy)
+    }
+
+    private func stopRow(title: String, keeps: String, removes: String, @ViewBuilder button: () -> some View) -> some View {
+        LabeledContent {
+            button()
+        } label: {
+            Text(title)
+            Text("\(Text("Keeps:").bold()) \(keeps)\n\(Text("Removes:").bold()) \(removes)")
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     static func deviceDates(_ device: SyncDeviceList.Device) -> String {

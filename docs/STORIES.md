@@ -336,7 +336,17 @@ Acceptance:
 - [unit] Sign Out removes this device on the server and forgets the token and cursor; local data stays.
 - [unit] Delete Cloud Data asks twice, deletes the server copy and turns sync off here; another device's `data_reset` turns sync off there with a notice.
 - [snap] A danger zone at the bottom of the tab with the three actions and what each removes.
-Status: todo
+Status: done. `SyncStop` (kit): Stop Syncing sets `SyncState.stopped`
+(nothing syncs, but changes are still recorded, unlike the web app, so Turn
+Sync Back On sends them); Delete Cloud Data (`DELETE /v1/data`) records
+"cloud data deleted" as another device's `data_reset` does, keeping the
+token; Set Up Again clears the cursor for Start or Join. Sign Out is
+`SyncDevices.signOut`; offline it offers "Sign Out on This Mac Only", and
+without a keychain token it signs out locally. Delete asks twice (two
+alerts). The `data_reset` notice is new; the Mac that deleted doesn't show
+it. Sync Now is off while stopped or deleted. Snapshots
+`settings-sync-stopped`, `settings-sync-stop` (scrolled to the bottom),
+`settings-sync-deleted`; 3 unit tests, 1 self-test check.
 
 ### S-079 Backups and Import Budgie Data while synced
 As the user, restoring a backup or importing a Budgie data file while synced does what I expect on every device.

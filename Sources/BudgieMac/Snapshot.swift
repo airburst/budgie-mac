@@ -386,6 +386,26 @@ enum Snapshot {
             model.serverBackupAt = Date.now.addingTimeInterval(-3 * 86400)
             try? await Task.sleep(for: .seconds(0.8))
             capture(to: "\(dir)/settings-sync-error-\(mode).png", window: settings())
+            // S-078: stopped on this Mac, then the cloud data deleted.
+            state.stopped = true
+            try? context.save()
+            model.syncStatus = SyncStatusView(state: .stopped, pendingCount: 2, lastSyncedAt: synced)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-stopped-\(mode).png", window: settings())
+            // The Stop Syncing section, at the bottom of the tab.
+            scrollToEnd(settings())
+            try? await Task.sleep(for: .seconds(0.5))
+            capture(to: "\(dir)/settings-sync-stop-\(mode).png", window: settings())
+            state.stopped = false
+            try? context.save()
+            model.syncStatus = SyncStatusView(state: .cloudDataDeleted, lastSyncedAt: synced, lastError: "the cloud data was deleted from this Mac",
+                                              errorCode: "data_reset")
+            model.syncStopResult = "Your cloud data was deleted. Your budget on this Mac is untouched. Copies may remain in the server's own backups for up to 7 days."
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-deleted-\(mode).png", window: settings())
+            model.syncStopResult = nil
+            model.syncStatus = SyncStatusView(state: .error, pendingCount: 3, lastSyncedAt: synced.addingTimeInterval(-3 * 86400),
+                                              lastError: "server 500 internal", errorCode: "internal")
             // S-077: Add a Device….
             model.syncDeviceCode = SyncDeviceCode(code: "7KQ2-M9XD", expiresAt: Date.now.addingTimeInterval(SyncDevices.codeLifetime))
             try? await Task.sleep(for: .seconds(1))
@@ -446,6 +466,19 @@ enum Snapshot {
     /// in the fallback too.
     /// Set once screencapture has failed three times: no Screen Recording permission.
     private static var screencaptureFailed = false
+
+    /// Scrolls a window's tallest scroll view to its end, to show what's below the fold.
+    private static func scrollToEnd(_ window: NSWindow?) {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        guard let content = window?.contentView,
+              let scroll = scrollViews(content).max(by: { $0.frame.height < $1.frame.height }),
+              let document = scroll.documentView else { return }
+        let y = document.isFlipped ? max(0, document.frame.height - scroll.contentView.bounds.height) : 0
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
 
     private static func capture(to path: String, window: NSWindow? = nil, withSheet: Bool = false) {
         // Another app can hide this one while snapshots run (computer use hides

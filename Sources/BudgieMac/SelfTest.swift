@@ -602,6 +602,18 @@ enum SelfTest {
                       waiting.state == .pending && waiting.pendingCount == 1 && synced.state == .synced && synced.pendingCount == 0
                       && startServer.count("payees") == 1 && synced.indicator?.label == "Synced",
                       "\(waiting.state) \(waiting.pendingCount), then \(synced.state)")
+                // S-078: Stop Syncing sends nothing but still records changes; turning it back on sends them.
+                try? SyncStop.setStopped(true, in: startContext, tracker: startTracker)
+                startContext.insert(Payee(name: "Self-test Tesco"))
+                try? startContext.save()
+                let paused = await controller.syncNow()
+                let payeesWhileStopped = startServer.count("payees")
+                try? SyncStop.setStopped(false, in: startContext, tracker: startTracker)
+                let resumed = await controller.syncNow()
+                check("Stop Syncing sends nothing; Turn Sync Back On sends what changed meanwhile",
+                      paused.state == .stopped && paused.pendingCount == 1 && payeesWhileStopped == 1
+                      && resumed.state == .synced && startServer.count("payees") == 2,
+                      "\(paused.state) \(paused.pendingCount), \(payeesWhileStopped), then \(resumed.state)")
                 // S-075: a second store in /tmp with its own budget joins that cloud.
                 let joinPath = "/tmp/BudgieMac-self-join.store"
                 for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }

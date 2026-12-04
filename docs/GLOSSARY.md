@@ -73,6 +73,10 @@ new term.
 | Add a Device                        | Make a device code to connect another device ("Add a Device…")                     | Pair, Invite, Link       |
 | Remove Device                       | Stop another device syncing; it needs a new code to connect again                  | Revoke, Unlink, Delete   |
 | Sign Out                            | Disconnect this Mac from sync; its budget stays here, a new code connects it again  | Log Out, Disconnect      |
+| Stop Syncing                        | Stop syncing on this Mac but stay connected; changes go when you turn it back on  | Pause, Disable           |
+| Turn Sync Back On                   | Carry on syncing after Stop Syncing, with no code                                 | Resume, Enable           |
+| Delete Cloud Data                   | Delete the cloud and its server backups; sync stops on every device               | Reset, Wipe, Erase       |
+| Set Up Again                        | After the cloud data was deleted: back to Start Sync or Join                      | Restart, Reconnect       |
 
 ## Retired Budgie names
 

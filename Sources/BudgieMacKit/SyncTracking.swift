@@ -50,6 +50,9 @@ public final class SyncState {
     public var retryAt: Date?
     /// For "update needed": the format the server asked for.
     public var requiredFormat: Int?
+    /// S-078: Stop Syncing on this Mac. Nothing syncs, but changes are still
+    /// recorded, so they're sent when sync is turned back on.
+    public var stopped: Bool = false
     public var consentAt: Date?
     public var consentAppVersion: String?
     public var createdAt: Date = Date.now

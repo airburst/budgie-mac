@@ -43,7 +43,7 @@ struct AppCommands: Commands {
             }
             Button("Sync Now") { model.syncNow() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
-                .disabled(model.syncing || [.off, .notStarted].contains(model.syncStatus.state))
+                .disabled(model.syncing || [.off, .notStarted, .stopped, .cloudDataDeleted].contains(model.syncStatus.state))
         }
 
         CommandGroup(after: .textEditing) {
