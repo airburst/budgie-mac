@@ -164,7 +164,7 @@ Acceptance:
 - [unit] `tools/copy-sync-fixtures.sh` copies `../budgie/sync-server/contract/fixtures/` and `VERSION` into `Tests/BudgieMacKitTests/Fixtures/`.
 - [unit] A test fails when the copied `VERSION` differs from the contract version BudgieMac says it implements.
 - [unit] Every fixture runs under `swift test`; a fixture BudgieMac can't run yet is listed by name as skipped, never silently ignored.
-Status: todo
+Status: done (`SyncContractTests`, `SyncContract.version` 1, contract copied from Budgie `be29f7f`). The copy is in `Fixtures/SyncContract/` with `tables.json` and `fixture.schema.json`; BudgieMac's payload fields are checked against that `tables.json`. Each fixture is a case of the "Shared fixture" test: with no runner it is cancelled and printed as `SKIPPED sync fixture <id>: <story>` (`swift test` counts a cancelled case as passed). `SyncFixtures.pending` names the story that will run each one (S-071: 6, S-072: 14); a new upstream fixture with no runner and no entry fails, and so does an entry that has a runner. Since this first copy, every change under Budgie's `contract/` adds one to its `VERSION` (SPEC 4.1).
 
 ### S-069 Write and read rows the way the server expects
 As the developer, BudgieMac turns its rows into the server's row format and back without losing anything.
