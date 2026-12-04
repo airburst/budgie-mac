@@ -89,6 +89,12 @@ final class AppModel {
     var syncSetup: SyncSetupFlow?
     /// Whether the cloud already held data when this Mac connected: Join, not Start (S-074, S-075).
     var syncCloudHasData: Bool?
+    /// Start (S-074) or Join while it runs, with its progress for the panel.
+    var syncRun: SyncRun?
+    /// Asking the server whether the cloud holds data (S-074).
+    var syncCheckingCloud = false
+    /// Why the last Start, upload or check stopped, in the app's words.
+    var syncProblem: String?
 
     init(container: ModelContainer) {
         self.container = container

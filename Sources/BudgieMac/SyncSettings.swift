@@ -60,20 +60,100 @@ struct SyncSettings: View {
 
     @ViewBuilder
     private func connected(_ state: SyncState) -> some View {
+        let status = model.syncRun != nil || state.cursor == "0" ? "Uploading" : state.cursor == nil ? "Connected" : "On"
         Section {
-            LabeledContent("Status", value: state.cursor == nil ? "Connected" : "On")
+            LabeledContent("Status", value: status)
             LabeledContent("This Mac", value: state.deviceName ?? "Mac")
             if let host = state.serverURL.flatMap({ URL(string: $0)?.host() }) {
                 LabeledContent("Server", value: host)
             }
-        } footer: {
-            if state.cursor == nil {
-                Text(model.syncCloudHasData == true
-                     ? "Your budget is already in the cloud. Next, this Mac joins it."
-                     : "Next, start syncing from this Mac: it uploads your budget.")
+            if let synced = state.lastSyncedAt, model.syncRun == nil {
+                LabeledContent("Last Synced", value: synced.formatted(date: .abbreviated, time: .shortened))
+            }
+        }
+        if let run = model.syncRun {
+            Section { SyncProgressPanel(run: run) }
+        } else if state.cursor == nil {
+            start(state)
+        } else if state.cursor == "0" {
+            // The first upload stopped before it finished (S-074).
+            Section {
+                LabeledContent("Your budget hasn't finished uploading.") {
+                    Button("Continue Upload") { Task { await model.continueUpload() } }
+                }
+            } footer: { problem }
+        }
+    }
+
+    /// After Connect: Start Sync when the cloud is empty (S-074); Join is S-075.
+    @ViewBuilder
+    private func start(_ state: SyncState) -> some View {
+        Section {
+            if model.syncCloudHasData == true {
+                Text("Your budget is already in the cloud, so this Mac joins it instead of starting it.")
+                    .foregroundStyle(.secondary)
+            } else if model.syncCheckingCloud {
+                LabeledContent("Checking the cloud…") { ProgressView().controlSize(.small) }
+            } else {
+                LabeledContent(model.syncCloudHasData == false
+                               ? "The cloud is empty. Start Sync uploads all of your budget from this Mac."
+                               : "Start Sync uploads all of your budget from this Mac, if the cloud is empty.") {
+                    Button("Start Sync") { Task { await model.startSync() } }
+                }
+            }
+        } footer: { problem }
+        .task(id: state.deviceID) { await model.checkCloud() }
+    }
+
+    @ViewBuilder
+    private var problem: some View {
+        if let problem = model.syncProblem {
+            Label(problem, systemImage: "exclamationmark.circle")
+                .font(.callout)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Start or Join while it runs (S-074, S-075).
+@Observable
+final class SyncRun {
+    let operation: SyncProgressText.Operation
+    /// Nil until the server first answers.
+    var progress: SyncProgress?
+
+    init(_ operation: SyncProgressText.Operation, progress: SyncProgress? = nil) {
+        self.operation = operation
+        self.progress = progress
+    }
+}
+
+/// What a running Start or Join has done: a spinner, a bar and the counts.
+struct SyncProgressPanel: View {
+    let run: SyncRun
+
+    var body: some View {
+        let view = SyncProgressText.describe(run.operation, run.progress)
+        VStack(alignment: .leading, spacing: Space.md) {
+            HStack(spacing: Space.md) {
+                ProgressView().controlSize(.small)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(view.title).font(.headline)
+                    Text(view.detail).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            if let fraction = view.fraction {
+                ProgressView(value: fraction).accessibilityLabel(view.title)
+            } else {
+                ProgressView().progressViewStyle(.linear).accessibilityLabel(view.title)
+            }
+            if run.operation != .sync {
+                Text("This can take a few minutes. Keep BudgieMac open until it finishes.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        .padding(.vertical, Space.xs)
     }
 }
 
@@ -210,9 +290,78 @@ extension AppModel {
             // S-070: build.sh now refuses ad-hoc signing, which would lose the token.
             if !Store.isOverridden { UserDefaults.standard.set(true, forKey: SyncSetup.signingDefaultsKey) }
             syncCloudHasData = enrolment.hasData
+            syncProblem = nil
             syncSetup = nil
         } catch {
             flow.problem = SyncSetup.message(for: error)
+        }
+    }
+
+    // MARK: S-074: Start
+
+    /// The server and this Mac's token; nil (with the reason shown) without them.
+    private func syncConnection() -> (server: SyncServer, token: DeviceToken)? {
+        guard let address = SyncState.current(in: container.mainContext)?.serverURL ?? syncServerAddress,
+              let server = try? SyncServer(address: address) else { return nil }
+        guard let token = (try? syncKeychain.load()) ?? nil else {
+            syncProblem = "BudgieMac can't find this Mac's sync key in your keychain. Sign this Mac out, then connect it again."
+            return nil
+        }
+        return (server, token)
+    }
+
+    private func syncEngine(_ connection: (server: SyncServer, token: DeviceToken), run: SyncRun) -> SyncEngine {
+        let engine = SyncEngine(context: container.mainContext, tracker: syncTracker, server: connection.server, token: connection.token)
+        engine.onProgress = { [weak run] progress in run?.progress = progress }
+        return engine
+    }
+
+    /// After a relaunch the enrol answer is gone: ask the server whether the
+    /// cloud holds data, before this Mac has sent anything.
+    func checkCloud() async {
+        guard syncCloudHasData == nil, !syncCheckingCloud, syncRun == nil,
+              SyncState.current(in: container.mainContext)?.cursor == nil, let connection = syncConnection() else { return }
+        syncCheckingCloud = true
+        defer { syncCheckingCloud = false }
+        do {
+            syncCloudHasData = try await SyncStart.serverHasData { cursor, push in
+                try await connection.server.sync(cursor: cursor, push: push, token: connection.token)
+            }
+            syncProblem = nil
+        } catch {
+            syncProblem = SyncStart.message(for: error, uploading: false)
+        }
+    }
+
+    /// Start Sync: uploads this Mac's budget to an empty cloud.
+    func startSync() async {
+        guard syncRun == nil, let connection = syncConnection() else { return }
+        let run = SyncRun(.start)
+        syncRun = run
+        syncProblem = nil
+        defer { syncRun = nil }
+        do {
+            try await SyncStart.start(in: container.mainContext, tracker: syncTracker, engine: syncEngine(connection, run: run),
+                                      transport: { cursor, push in try await connection.server.sync(cursor: cursor, push: push, token: connection.token) },
+                                      hasData: syncCloudHasData)
+        } catch {
+            if case SyncStartError.serverHasData = error { syncCloudHasData = true }
+            let uploading = SyncState.current(in: container.mainContext)?.cursor != nil
+            syncProblem = SyncStart.message(for: error, uploading: uploading)
+        }
+    }
+
+    /// Continue Upload: carries on a first upload that stopped.
+    func continueUpload() async {
+        guard syncRun == nil, let connection = syncConnection() else { return }
+        let run = SyncRun(.start)
+        syncRun = run
+        syncProblem = nil
+        defer { syncRun = nil }
+        do {
+            try await syncEngine(connection, run: run).sync()
+        } catch {
+            syncProblem = SyncStart.message(for: error, uploading: true)
         }
     }
 }

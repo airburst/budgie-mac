@@ -43,6 +43,8 @@ new term.
 | Device                | A Mac, phone or browser that syncs; this one is "This Mac"                                          | client, computer, installation                            |
 | Invite code           | The code you're given to connect your first device                                                  | token, password, key                                      |
 | Device code           | A short-lived code another syncing device shows, to connect one more device                         | pairing code, PIN                                         |
+| Cloud                 | The copy of your budget on the sync server ("The cloud is empty")                                    | server data, remote, backup                               |
+| Item                  | One account, transaction, category or other row, as sync counts them ("500 of 1,545 items sent")     | row, record, object                                       |
 
 ## Actions
 
@@ -62,6 +64,8 @@ new term.
 | Import QIF                          | Add transactions from a bank's QIF file to one account, after review               | Import Transactions, Load |
 | Turn On Sync                        | Read what sync means, agree, then connect this Mac with a code ("Turn On Sync…")   | Enable Sync, Set Up Sync |
 | Connect                             | Use an invite code or device code to add this Mac to your sync                     | Enrol, Sign In, Pair     |
+| Start Sync                          | Upload this Mac's budget to an empty cloud, for other devices to join              | Upload, Push, Initialise |
+| Continue Upload                     | Carry on a first upload that stopped before it finished                            | Resume, Retry            |
 
 ## Retired Budgie names
 

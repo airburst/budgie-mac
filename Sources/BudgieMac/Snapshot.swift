@@ -327,7 +327,8 @@ enum Snapshot {
             model.syncSetup = nil
             try? await Task.sleep(for: .seconds(0.5))
         }
-        // Connected, before Start or Join. The snapshot store is in /tmp.
+        // Connected, before Start or Join, the cloud empty (S-074). The snapshot store is in /tmp.
+        model.syncCloudHasData = false
         let context = model.container.mainContext
         let state = SyncState.current(in: context) ?? SyncState()
         if state.modelContext == nil { context.insert(state) }
@@ -339,7 +340,22 @@ enum Snapshot {
             NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
             try? await Task.sleep(for: .seconds(0.8))
             capture(to: "\(dir)/settings-sync-connected-\(mode).png", window: settings())
+            // Start Sync, while it uploads.
+            model.syncRun = SyncRun(.start, progress: SyncProgress(sent: 500, toSend: 1545))
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-uploading-\(mode).png", window: settings())
+            model.syncRun = nil
         }
+        // Started: on, with the last sync time.
+        state.cursor = "1795343400000|accounts/x"
+        state.lastSyncedAt = Date(timeIntervalSince1970: 1_795_343_400)
+        try? context.save()
+        for mode in ["light", "dark"] {
+            NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-on-\(mode).png", window: settings())
+        }
+        model.syncCloudHasData = nil
         context.delete(state)
         try? context.save()
     }

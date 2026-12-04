@@ -559,6 +559,42 @@ enum SelfTest {
             if let setupState = SyncState.current(in: context) { context.delete(setupState) }
             try? context.save()
 
+            // S-074: Start on a store in /tmp uploads every live row, and only the deleted rows they refer to.
+            let startPath = "/tmp/BudgieMac-self-start.store"
+            for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: startPath + suffix) }
+            if let startContainer = try? BudgieSchema.container(url: URL(fileURLWithPath: startPath)) {
+                let startContext = startContainer.mainContext
+                let startTracker = SyncTracker(context: startContext)
+                let startServer = SelfTestSyncServer()
+                let startDevice = "3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47"
+                let current = Account(name: "Self-test Current"), closed = Account(name: "Self-test Closed")
+                let old = BudgieMacKit.Category(name: "Self-test Old"), unused = BudgieMacKit.Category(name: "Self-test Unused")
+                for model in [current, closed, old, unused] as [any PersistentModel] { startContext.insert(model) }
+                startContext.insert(Transaction(account: current, payee: "Self-test Coop", amount: -5, category: old))
+                try? startContext.save()
+                for row in [old, unused] { row.softDeleted = true }
+                closed.softDeleted = true
+                let startState = SyncState()
+                startState.consentAt = .now
+                startState.enabled = true
+                startState.deviceID = startDevice
+                startContext.insert(startState)
+                try? startContext.save()
+                let startEngine = SyncEngine(context: startContext, tracker: startTracker, transport: startServer.transport(startDevice))
+                var progressSeen = false
+                startEngine.onProgress = { progress in progressSeen = progressSeen || progress.toSend == 3 }
+                let started = (try? await SyncStart.start(in: startContext, tracker: startTracker, engine: startEngine,
+                                                          transport: startServer.transport(startDevice), hasData: nil)) != nil
+                check("Start uploads every live row, and only the deleted rows they refer to",
+                      started && progressSeen && startServer.count("accounts") == 1 && startServer.count("transactions") == 1
+                      && startServer.count("categories") == 1 && closed.syncHLC == nil && unused.syncHLC == nil,
+                      "\(startServer.count("accounts")) accounts, \(startServer.count("categories")) categories")
+                let again = (try? await SyncStart.start(in: startContext, tracker: startTracker, engine: startEngine,
+                                                        transport: startServer.transport(startDevice), hasData: false)) == nil
+                check("Start runs once", again && startServer.count("accounts") == 1)
+            }
+            for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: startPath + suffix) }
+
             // S-049: the menu bar has every shortcut, and items that can't apply are off.
             model.sidebar = .page(.accounts)
             model.selectedTransactions = []

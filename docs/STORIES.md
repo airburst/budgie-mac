@@ -264,7 +264,14 @@ Acceptance:
 UX:
 - Flow: Settings > Sync, after Connect -> "The cloud is empty" -> Start Sync -> progress -> status
 - Words: "Start Sync", "Uploading your budget", "Getting ready…", "All 1,545 items sent. Finishing…"
-Status: todo
+Status: done
+Notes:
+- Kit: `SyncStart` (`start`, `prepare`, `serverHasData`, `includeUnsentReferences`, `message`) and `SyncProgressText`. Before every push the engine also sends any unsent deleted row a pushed row refers to (SPEC 11.1 step 4).
+- Deleted rows on the Mac are soft-deleted accounts and categories, and `SyncDeletedRow` records. Start leaves them with no clock and not dirty ("unsent") unless referred to.
+- Start also checks every reference of a row it sends points at a row it sends (`missing_reference`), so a broken link can't reach the cloud.
+- After a relaunch, Settings > Sync asks the server whether the cloud holds data (cursor "0", empty push) while the cursor is nil.
+- A first upload that stops leaves the cursor at "0": the tab shows Continue Upload (Sync Now comes with S-076).
+- [live] not run yet: needs a staging invite code and a build with `SYNC_SERVER_URL` set to staging, run on a /tmp copy of the store.
 
 ### S-075 Join on a Mac that has data
 As the user, I connect BudgieMac to data already in the cloud; it replaces what is on this Mac but keeps my bank text and import rules.

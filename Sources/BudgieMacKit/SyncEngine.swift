@@ -48,6 +48,12 @@ public struct SyncProgress: Equatable, Sendable {
     public var toSend = 0
     /// Envelopes pulled so far.
     public var received = 0
+
+    public init(sent: Int = 0, toSend: Int = 0, received: Int = 0) {
+        self.sent = sent
+        self.toSend = toSend
+        self.received = received
+    }
 }
 
 public struct SyncRoundResult: Equatable, Sendable {
@@ -149,7 +155,9 @@ public final class SyncEngine {
         // 10.1 Seal and encode. The seal is saved even if the rest fails.
         let outgoing = try tracker.engineWrite(in: context) { () throws -> [SyncEnvelope] in
             let nowMs = nowMs
-            let (rows, records) = try dirtyRows()
+            // SPEC 11.1 step 4: deleted rows left unsent at Start go too if a row now refers to them.
+            try SyncStart.includeUnsentReferences(in: context)
+            let (rows, records) = try Self.dirtyRows(in: context)
             for row in rows { SyncMarks.seal(row, deviceID: deviceID, nowMs: nowMs) }
             for record in records { SyncMarks.seal(record, deviceID: deviceID, nowMs: nowMs) }
             return try Self.envelopes(rows: rows, records: records)
@@ -223,7 +231,7 @@ public final class SyncEngine {
     // MARK: Outgoing (SPEC 10.1, 10.2)
 
     /// Every dirty row, tables in apply order, and every dirty deleted row.
-    private func dirtyRows() throws -> ([any SyncedRow], [SyncDeletedRow]) {
+    static func dirtyRows(in context: ModelContext) throws -> ([any SyncedRow], [SyncDeletedRow]) {
         var rows: [any SyncedRow] = []
         rows += try context.fetch(FetchDescriptor<Account>(predicate: #Predicate { $0.syncDirty }))
         rows += try context.fetch(FetchDescriptor<Category>(predicate: #Predicate { $0.syncDirty }))
@@ -405,7 +413,7 @@ public final class SyncEngine {
     /// Rows rejected for drift (pushed with the same clock) don't count.
     private func unsettled(_ pushed: [SyncEnvelope]) throws -> Int {
         let sent = Dictionary(pushed.map { (Self.key($0), $0.hlc.text) }, uniquingKeysWith: { first, _ in first })
-        let (rows, records) = try dirtyRows()
+        let (rows, records) = try Self.dirtyRows(in: context)
         let live = rows.filter { $0.syncUnsealed || sent["\(type(of: $0).syncTable)/\($0.uuid)"] != $0.syncHLC }
         let gone = records.filter { $0.syncUnsealed || sent["\($0.tableName)/\($0.uuid)"] != $0.syncHLC }
         return live.count + gone.count
