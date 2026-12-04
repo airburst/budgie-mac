@@ -81,6 +81,14 @@ final class AppModel {
 
     /// S-067: marks what you add, edit and delete for sync, while sync is on.
     let syncTracker: SyncTracker
+    /// S-073: the sync server this build uses (`build.sh` puts it in Info.plist;
+    /// test runs may set APP_SYNC_SERVER_URL). Nil: this build has no sync.
+    var syncServerAddress: String? = SyncSetup.serverAddress(
+        info: Bundle.main.infoDictionary, environment: Store.isOverridden ? ProcessInfo.processInfo.environment : [:])
+    /// Turn On Sync…, while its sheet is open.
+    var syncSetup: SyncSetupFlow?
+    /// Whether the cloud already held data when this Mac connected: Join, not Start (S-074, S-075).
+    var syncCloudHasData: Bool?
 
     init(container: ModelContainer) {
         self.container = container

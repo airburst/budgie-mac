@@ -31,6 +31,7 @@ struct SettingsView: View {
             case .shortcuts: ShortcutSettings()
             case .backups: BackupSettings()
             case .importRules: ImportRuleSettings()
+            case .sync: SyncSettings()
             }
         }
         .formStyle(.grouped)
@@ -54,7 +55,7 @@ private struct TabSizing: ViewModifier {
 
 /// The Settings tabs. Snapshot mode walks through every case.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, appearance, shortcuts, backups, importRules
+    case general, appearance, shortcuts, backups, importRules, sync
 
     var id: String { rawValue }
 
@@ -65,6 +66,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .shortcuts: "Shortcuts"
         case .backups: "Backups"
         case .importRules: "Import Rules"
+        case .sync: "Sync"
         }
     }
 
@@ -75,6 +77,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .shortcuts: "keyboard"
         case .backups: "externaldrive"
         case .importRules: "tray.and.arrow.down"
+        case .sync: "arrow.triangle.2.circlepath"
         }
     }
 }

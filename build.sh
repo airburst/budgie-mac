@@ -64,7 +64,14 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
 build="${BUILD_NUMBER:-$(git -C "$here" rev-list --count HEAD 2>/dev/null || date +%Y%m%d%H%M)}"
-sed -e "s/__BUILD__/$build/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
+# S-073: the sync server this build uses, from SYNC_SERVER_URL (https only).
+# Unset: the build has no sync, and Settings > Sync says so. Never hard-coded.
+sync_server="${SYNC_SERVER_URL:-}"
+if [[ -n "$sync_server" && "$sync_server" != https://* ]]; then
+  echo "SYNC_SERVER_URL must start with https://"
+  exit 1
+fi
+sed -e "s/__BUILD__/$build/" -e "s|__SYNC_SERVER__|${sync_server}|" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 # The icon: Icon/AppIcon.icon -> Resources/Assets.car + AppIcon.icns, rebuilt when it changed.
 if [[ -d "$here/Icon/AppIcon.icon" ]]; then
   car="$here/Resources/Assets.car"

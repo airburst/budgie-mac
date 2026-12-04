@@ -534,6 +534,31 @@ enum SelfTest {
             for record in (try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? [] { context.delete(record) }
             try? context.save()
 
+            // S-073: connecting needs consent first, and a wrong code changes nothing.
+            var enrolCalls = 0
+            @MainActor func refused() async -> SyncSetupError? {
+                do {
+                    _ = try await SyncSetup.connect(code: "WXYZ-1234", deviceName: "Self-test Mac", serverAddress: "https://sync.example.com",
+                                                    in: context, tracker: model.syncTracker, keychain: model.syncKeychain) { _, _ throws(SyncServerError) in
+                        enrolCalls += 1
+                        throw SyncServerError.server(status: 400, code: "bad_code", retryAfter: nil)
+                    }
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            check("connecting before agreeing is refused, with nothing sent", (await refused()) == .consentRequired && enrolCalls == 0)
+            try? SyncSetup.recordConsent(in: context, appVersion: AppModel.appVersion)
+            check("agreeing records the time and app version, and sync stays off",
+                  SyncState.current(in: context).map { $0.consentAt != nil && $0.consentAppVersion == AppModel.appVersion && !$0.enabled } == true)
+            let badCode = await refused()
+            check("a wrong code says so and changes nothing", badCode == .server(.server(status: 400, code: "bad_code", retryAfter: nil))
+                  && enrolCalls == 1 && SyncState.current(in: context)?.deviceID == nil && (try? model.syncKeychain.load()) == .some(nil)
+                  && SyncSetup.message(for: badCode!).contains("Nothing has been changed"))
+            if let setupState = SyncState.current(in: context) { context.delete(setupState) }
+            try? context.save()
+
             // S-049: the menu bar has every shortcut, and items that can't apply are off.
             model.sidebar = .page(.accounts)
             model.selectedTransactions = []

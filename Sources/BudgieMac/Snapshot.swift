@@ -269,6 +269,8 @@ enum Snapshot {
             }
             if only == nil || only?.contains("settings") == true {
                 let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }
+                // S-073: show Settings > Sync as a build with a sync server has it.
+                if model.syncServerAddress == nil { model.syncServerAddress = "https://sync.example.com" }
                 openSettings()
                 try? await Task.sleep(for: .seconds(1))
                 for mode in ["light", "dark"] {
@@ -291,12 +293,55 @@ enum Snapshot {
                     let settings = NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet }
                     capture(to: "\(dir)/settings-importRules-empty-\(mode).png", window: settings)
                 }
+                await captureSyncSetup(model: model, dir: dir, main: main)
             }
             print("SNAPSHOT done \(dir)")
             // An open sheet refuses terminate, and the run would wait forever.
             for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
             NSApp.terminate(nil)
         }
+    }
+
+    /// S-073: Turn On Sync…: the consent (before and after ticking), Connect
+    /// (empty, and after a wrong code), and the tab once connected.
+    private static func captureSyncSetup(model: AppModel, dir: String, main: NSWindow?) async {
+        model.settingsTab = .sync
+        let settings = { NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet } }
+        for mode in ["light", "dark"] {
+            NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+            let flow = SyncSetupFlow()
+            flow.deviceName = "Mark's MacBook Pro"
+            model.syncSetup = flow
+            try? await Task.sleep(for: .seconds(1))
+            capture(to: "\(dir)/sync-consent-\(mode).png", window: settings(), withSheet: true)
+            flow.agreed = true
+            try? await Task.sleep(for: .seconds(0.5))
+            capture(to: "\(dir)/sync-consent-agreed-\(mode).png", window: settings(), withSheet: true)
+            flow.step = .connect
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/sync-connect-\(mode).png", window: settings(), withSheet: true)
+            flow.code = "WXYZ-1234"
+            flow.problem = SyncSetup.message(for: .server(.server(status: 400, code: "bad_code", retryAfter: nil)))
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/sync-connect-bad-code-\(mode).png", window: settings(), withSheet: true)
+            model.syncSetup = nil
+            try? await Task.sleep(for: .seconds(0.5))
+        }
+        // Connected, before Start or Join. The snapshot store is in /tmp.
+        let context = model.container.mainContext
+        let state = SyncState.current(in: context) ?? SyncState()
+        if state.modelContext == nil { context.insert(state) }
+        state.deviceID = "3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47"
+        state.deviceName = "Mark's MacBook Pro"
+        state.serverURL = "https://sync.example.com"
+        try? context.save()
+        for mode in ["light", "dark"] {
+            NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-connected-\(mode).png", window: settings())
+        }
+        context.delete(state)
+        try? context.save()
     }
 
     /// S-002: the Replace All Data confirmation and the banner after an import.

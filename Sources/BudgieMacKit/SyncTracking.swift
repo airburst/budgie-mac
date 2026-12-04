@@ -33,6 +33,8 @@ public final class SyncState {
     /// Off until the user turns sync on; nothing is tracked while off.
     public var enabled: Bool = false
     public var deviceID: String?
+    /// The name this Mac was connected with (S-073), shown in Settings > Sync.
+    public var deviceName: String?
     public var serverURL: String?
     /// nil until Start or Join sets "0" (SPEC 11.1).
     public var cursor: String?

@@ -245,7 +245,12 @@ UX:
 - Surface: a Settings tab (new `SettingsTab` case, one grouped Form); consent in a sheet
 - States: sync off, connecting, wrong code, offline, already connected
 - Words: as the web app's consent screen (`SyncConsentStep.tsx`), plus "Bank text and import rules stay on this Mac". Add Sync, Device, Invite code and Device code to the glossary first.
-Status: todo
+Status: done (`SyncSetup.swift`, `SyncSettings.swift`, `SyncSetupTests`, 3 self-test checks, snapshots `settings-sync*` and `sync-*`). Notes for later stories:
+- The server address is never in the code: `build.sh` writes `SYNC_SERVER_URL` (https only) into Info.plist as `BudgieSyncServer`; test runs may set `APP_SYNC_SERVER_URL`. A build without one says "Sync isn't available in this version of BudgieMac." The S-080 release must be built with the production address.
+- Continue records `consentAt` and `consentAppVersion`; nothing is sent before. Connect enrols, keeps the token in the Keychain (`SyncKeychain.app`; test runs use a self-test item), stores the device id, name and server, and turns sync on, so changes are tracked from then on (Start marks every row anyway). The cursor stays nil until Start or Join. If the Keychain or the store fails after enrolling, the new device is removed on the server and nothing is kept.
+- Connecting sets the `syncEnabled` default that `build.sh` checks (not for `APP_STORE` runs). S-078 must clear it on Sign Out.
+- `AppModel.syncCloudHasData` holds the enrolment's `hasData` for S-074 and S-075; it isn't stored, so after a relaunch Start or Join must ask the server (Start is refused when the server has data anyway).
+- Turn On Sync… lives in Settings > Sync only; the menu item comes with Sync Now (S-076).
 
 ### S-074 Start sync from this Mac
 As the user, when the server has none of my data, Start uploads my budget from BudgieMac, and I see it go.

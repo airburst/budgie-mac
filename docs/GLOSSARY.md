@@ -39,6 +39,10 @@ new term.
 | Bank text             | The payee text as your bank wrote it in a QIF file, like "CO-OP GROUP 070590"                       | description, memo, raw payee                              |
 | Duplicate             | A QIF row that's already in the account, paired with the transaction it matches                     | match, existing                                           |
 | Import Rule           | What a bank text means: the payee and category BudgieMac fills in, learned from your choices        | mapping, alias, auto-category                             |
+| Sync                  | Keeping your budget the same on every device through a copy on the sync server                      | cloud sync, iCloud, upload (as the feature)               |
+| Device                | A Mac, phone or browser that syncs; this one is "This Mac"                                          | client, computer, installation                            |
+| Invite code           | The code you're given to connect your first device                                                  | token, password, key                                      |
+| Device code           | A short-lived code another syncing device shows, to connect one more device                         | pairing code, PIN                                         |
 
 ## Actions
 
@@ -56,6 +60,8 @@ new term.
 | Import Budgie Data                  | Replace all BudgieMac data with a Budgie data file                                 | Restore, Load, Sync      |
 | Export Budgie Data                  | Write all data to a Budgie data file                                               | Back Up, Save As         |
 | Import QIF                          | Add transactions from a bank's QIF file to one account, after review               | Import Transactions, Load |
+| Turn On Sync                        | Read what sync means, agree, then connect this Mac with a code ("Turn On Sync…")   | Enable Sync, Set Up Sync |
+| Connect                             | Use an invite code or device code to add this Mac to your sync                     | Enrol, Sign In, Pair     |
 
 ## Retired Budgie names
 
