@@ -33,6 +33,8 @@ enum SyncConsent {
 struct SyncSettings: View {
     @Environment(AppModel.self) private var model
     @Query private var states: [SyncState]
+    /// Whether Back Up Now worked, once pressed.
+    @State private var backedUp: Bool?
 
     var body: some View {
         @Bindable var model = model
@@ -60,7 +62,8 @@ struct SyncSettings: View {
 
     @ViewBuilder
     private func connected(_ state: SyncState) -> some View {
-        let status = model.syncRun != nil || state.cursor == "0" ? "Uploading" : state.cursor == nil ? "Connected" : "On"
+        let status = model.syncRun?.operation == .join ? "Joining"
+            : model.syncRun != nil || state.cursor == "0" ? "Uploading" : state.cursor == nil ? "Connected" : "On"
         Section {
             LabeledContent("Status", value: status)
             LabeledContent("This Mac", value: state.deviceName ?? "Mac")
@@ -90,8 +93,7 @@ struct SyncSettings: View {
     private func start(_ state: SyncState) -> some View {
         Section {
             if model.syncCloudHasData == true {
-                Text("Your budget is already in the cloud, so this Mac joins it instead of starting it.")
-                    .foregroundStyle(.secondary)
+                join
             } else if model.syncCheckingCloud {
                 LabeledContent("Checking the cloud…") { ProgressView().controlSize(.small) }
             } else {
@@ -103,6 +105,24 @@ struct SyncSettings: View {
             }
         } footer: { problem }
         .task(id: state.deviceID) { await model.checkCloud() }
+    }
+
+    /// Join (S-075): the cloud already holds a budget; this Mac's is replaced.
+    @ViewBuilder
+    private var join: some View {
+        Text("Your budget is already in the cloud. Joining replaces the budget on this Mac with the cloud's; bank text and import rules stay on this Mac. Back up first to keep a copy of what's here.")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        LabeledContent {
+            HStack {
+                Button("Back Up Now") { backedUp = model.backUp() != nil }
+                Button("Join…") { model.confirmJoin(in: NSApp.keyWindow) }
+            }
+        } label: {
+            if let backedUp {
+                Text(backedUp ? "Backed up." : "BudgieMac couldn't back up.").foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder
@@ -349,6 +369,33 @@ extension AppModel {
             let uploading = SyncState.current(in: container.mainContext)?.cursor != nil
             syncProblem = SyncStart.message(for: error, uploading: uploading)
         }
+    }
+
+    /// Join…: asks first, on the Settings window.
+    func confirmJoin(in window: NSWindow?) {
+        Confirm.destructive("Replace This Mac's Budget?",
+                            message: "All the budget data on this Mac will be replaced with the cloud's. This can't be undone. Back up first if you need a copy.",
+                            button: "Replace and Join", window: window) { Task { await self.joinSync() } }
+    }
+
+    /// Join, once confirmed: replaces this Mac's budget with the cloud's, then
+    /// syncs once to send any fixes the apply made (none from the old data).
+    func joinSync() async {
+        guard syncRun == nil, let connection = syncConnection() else { return }
+        let run = SyncRun(.join)
+        syncRun = run
+        syncProblem = nil
+        defer { syncRun = nil }
+        let engine = syncEngine(connection, run: run)
+        do {
+            try await engine.join()
+        } catch {
+            if case SyncStartError.cloudEmpty = error { syncCloudHasData = false }
+            syncProblem = SyncStart.message(for: error, uploading: false)
+            return
+        }
+        run.progress = nil
+        _ = try? await engine.sync()
     }
 
     /// Continue Upload: carries on a first upload that stopped.

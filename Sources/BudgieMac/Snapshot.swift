@@ -345,6 +345,19 @@ enum Snapshot {
             try? await Task.sleep(for: .seconds(0.8))
             capture(to: "\(dir)/settings-sync-uploading-\(mode).png", window: settings())
             model.syncRun = nil
+            // S-075: the cloud has data: Join, its confirmation, and the download.
+            model.syncCloudHasData = true
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-join-\(mode).png", window: settings())
+            model.confirmJoin(in: settings())
+            try? await Task.sleep(for: .seconds(1))
+            capture(to: "\(dir)/sync-join-confirm-\(mode).png", window: settings(), withSheet: true)
+            for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
+            model.syncRun = SyncRun(.join, progress: SyncProgress(received: 1200))
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-downloading-\(mode).png", window: settings())
+            model.syncRun = nil
+            model.syncCloudHasData = false
         }
         // Started: on, with the last sync time.
         state.cursor = "1795343400000|accounts/x"

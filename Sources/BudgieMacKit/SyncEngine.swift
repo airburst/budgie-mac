@@ -91,10 +91,10 @@ public final class SyncEngine {
     /// Room for `{"formatVersion":..,"cursor":"..","push":[]}` around the push.
     static let requestOverheadBytes = 512
 
-    private let context: ModelContext
-    private let tracker: SyncTracker
-    private let transport: SyncTransport
-    private let now: () -> Date
+    let context: ModelContext
+    let tracker: SyncTracker
+    let transport: SyncTransport
+    let now: () -> Date
     var maxEnvelopes = SyncEngine.pushBatch
     var minEnvelopes = SyncEngine.minPushBatch
     var maxBytes = SyncEngine.maxRequestBytes
@@ -355,7 +355,7 @@ public final class SyncEngine {
     /// for the references within a table (SPEC 8.5), then the transfer-pair
     /// rule (SPEC 8.8). Throws `SyncRowError` when a reference doesn't
     /// resolve; the caller rolls back. Returns the envelopes written.
-    private func apply(_ envelopes: [SyncEnvelope], deviceID: String) throws -> [SyncEnvelope] {
+    func apply(_ envelopes: [SyncEnvelope], deviceID: String) throws -> [SyncEnvelope] {
         let pull = try SyncApply(context: context, deviceID: deviceID, now: now())
         var applied: [SyncEnvelope] = []
         for table in SyncTables.all {

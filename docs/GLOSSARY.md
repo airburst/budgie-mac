@@ -66,6 +66,7 @@ new term.
 | Connect                             | Use an invite code or device code to add this Mac to your sync                     | Enrol, Sign In, Pair     |
 | Start Sync                          | Upload this Mac's budget to an empty cloud, for other devices to join              | Upload, Push, Initialise |
 | Continue Upload                     | Carry on a first upload that stopped before it finished                            | Resume, Retry            |
+| Join                                | Replace this Mac's budget with the cloud's, so it syncs with your other devices    | Download, Restore, Pull  |
 
 ## Retired Budgie names
 

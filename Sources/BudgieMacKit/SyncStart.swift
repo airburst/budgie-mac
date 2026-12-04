@@ -30,6 +30,8 @@ public enum SyncStartError: Error, Equatable, CustomStringConvertible, Sendable 
     case serverHasData
     /// A row can't be sent; it is named.
     case invalidRow(SyncRowError)
+    /// Join found nothing in the cloud: Start instead (S-075).
+    case cloudEmpty
 
     public var description: String {
         switch self {
@@ -37,6 +39,7 @@ public enum SyncStartError: Error, Equatable, CustomStringConvertible, Sendable 
         case .alreadyStarted: "sync has already started"
         case .serverHasData: "the server already holds data for this user: join instead"
         case .invalidRow(let error): error.description
+        case .cloudEmpty: "the cloud is empty: start instead"
         }
     }
 }
@@ -220,6 +223,7 @@ extension SyncStart {
             case .notConnected: return "Connect this Mac first."
             case .alreadyStarted: return "Sync is already set up on this Mac."
             case .serverHasData: return "Your budget is already in the cloud, so this Mac joins it instead of starting it."
+            case .cloudEmpty: return "The cloud is empty, so there's nothing to join. Start Sync from this Mac instead. Nothing has been changed."
             case .invalidRow(let row):
                 let (table, id) = switch row {
                 case .invalidEnvelope(let table, let id, _), .missingReference(let table, let id, _, _): (table, id)

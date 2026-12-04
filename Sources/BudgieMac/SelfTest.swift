@@ -592,6 +592,31 @@ enum SelfTest {
                 let again = (try? await SyncStart.start(in: startContext, tracker: startTracker, engine: startEngine,
                                                         transport: startServer.transport(startDevice), hasData: false)) == nil
                 check("Start runs once", again && startServer.count("accounts") == 1)
+                // S-075: a second store in /tmp with its own budget joins that cloud.
+                let joinPath = "/tmp/BudgieMac-self-join.store"
+                for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }
+                if let joinContainer = try? BudgieSchema.container(url: URL(fileURLWithPath: joinPath)) {
+                    let joinContext = joinContainer.mainContext
+                    let joinTracker = SyncTracker(context: joinContext)
+                    let joinDevice = "9d2f4b61-0c3e-4a5d-8f7a-6b1c2d3e4f50"
+                    let mine = Account(name: "Self-test Mine")
+                    joinContext.insert(mine)
+                    joinContext.insert(Transaction(account: mine, payee: "Self-test Tesco", amount: -9))
+                    let joinState = SyncState()
+                    joinState.consentAt = .now
+                    joinState.enabled = true
+                    joinState.deviceID = joinDevice
+                    joinContext.insert(joinState)
+                    try? joinContext.save()
+                    let joinEngine = SyncEngine(context: joinContext, tracker: joinTracker, transport: startServer.transport(joinDevice))
+                    let joined = (try? await joinEngine.join()) != nil
+                    _ = try? await joinEngine.sync()
+                    let names = ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).map(\.name)
+                    check("Join replaces this Mac's budget with the cloud's, and sends none of the old one",
+                          joined && names == ["Self-test Current"] && startServer.count("accounts") == 1 && startServer.count("transactions") == 1,
+                          "\(names)")
+                }
+                for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }
             }
             for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: startPath + suffix) }
 

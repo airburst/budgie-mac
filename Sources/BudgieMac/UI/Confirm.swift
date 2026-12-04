@@ -4,8 +4,9 @@ import AppKit
 /// the default (Return), the destructive button second. A SwiftUI alert would
 /// make the destructive button the default, so this is an NSAlert.
 enum Confirm {
-    static func destructive(_ title: String, message: String, button: String, perform: @escaping () -> Void) {
-        guard let window = NSApp.mainAppWindow else { return }
+    /// On `window`, or the main window when nil.
+    static func destructive(_ title: String, message: String, button: String, window: NSWindow? = nil, perform: @escaping () -> Void) {
+        guard let window = window ?? NSApp.mainAppWindow else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = title

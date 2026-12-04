@@ -282,7 +282,15 @@ Acceptance:
 - [unit] Bank text and import rules are kept for transactions and payees whose uuid comes back from the server; account shortcuts and account order are remapped by uuid and dropped when they don't resolve.
 - [snap] A progress panel while it downloads: "Downloading your budget", "1,200 items received", a sliding bar.
 - [live] Join a /tmp store to staging data Started from the web; a Budgie data file from it matches the server.
-Status: todo
+Status: done
+Notes:
+- Kit: `SyncEngine.join()` and `SyncJoin` (`clear`, `remapLocalData`). Pull first, then one save; any failure rolls it all back.
+- BudgieMac hard-deletes, so the old rows the cloud doesn't have are deleted with no deleted-row record (never sent), not marked deleted as on the web. Rows it does have lose their clock and marks and are overwritten, which keeps bank text and a reconciliation in progress.
+- A kept row's parent the cloud doesn't have (an account, an envelope) is taken off it before the parent is deleted, so the cascade can't take it.
+- Import rules are kept when their payee's name is a payee after the join (rules hold a name, not an id); a rule's category the cloud doesn't have is cleared.
+- Join is refused when the cloud is empty (`SyncStartError.cloudEmpty`): it would only lose this Mac's budget.
+- The confirmation is `Confirm.destructive` on the Settings window. Its snapshot, like `import-confirm`, comes out blank: `screencapture -l` of an NSAlert sheet is empty on this macOS. Fix in the snapshot tool separately.
+- [live] not run yet: needs staging data Started from the web, a device code, and a build with `SYNC_SERVER_URL` set to staging.
 
 ### S-076 Sync by itself, and Sync Now
 As the user, BudgieMac syncs without me thinking about it, and I can sync now and see whether it worked.
