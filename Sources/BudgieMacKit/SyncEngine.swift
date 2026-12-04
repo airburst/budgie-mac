@@ -60,6 +60,9 @@ public struct SyncRoundResult: Equatable, Sendable {
     public var requests = 0
     public var cursor = ""
     public var rounds = 1
+    /// Accounts whose reconciliation no longer adds up after this sync (SPEC
+    /// 8.11), by id. Worked out fresh each sync; nothing is repaired.
+    public var reconciliationReview: [UUID] = []
 
     mutating func add(_ round: SyncRoundResult) {
         applied.merge(round.applied, uniquingKeysWith: +)
@@ -128,6 +131,7 @@ public final class SyncEngine {
                 state?.lastSyncedAt = now()
                 state?.lastError = nil
             }
+            total.reconciliationReview = Self.reconciliationsNeedingReview(in: context)
             return total
         } catch {
             try? tracker.engineWrite(in: context) { SyncState.current(in: context)?.lastError = String(describing: error) }
@@ -201,6 +205,19 @@ public final class SyncEngine {
         result.pushed = Self.count(outgoing)
         result.cursor = cursor
         return (result, outgoing)
+    }
+
+    /// SPEC 8.11: live accounts with a reconciliation whose reconciled total
+    /// (opening balance plus reconciled transactions) differs from the latest
+    /// reconciliation's balance by half a penny or more, as the web app works
+    /// it out. Ordered by id.
+    public static func reconciliationsNeedingReview(in context: ModelContext) -> [UUID] {
+        let accounts = (try? context.fetch(FetchDescriptor<Account>(predicate: #Predicate { !$0.softDeleted }))) ?? []
+        return accounts.filter { account in
+            guard let latest = account.reconciliations.max(by: { ($0.date, $0.createdAt) < ($1.date, $1.createdAt) }) else { return false }
+            let reconciled = account.transactions.reduce(account.openingBalance) { $0 + ($1.reconciled ? $1.amount : 0) }
+            return abs(latest.balance - reconciled) >= Decimal(string: "0.005")!
+        }.map(\.uuid).sorted { BudgieExport.id($0) < BudgieExport.id($1) }
     }
 
     // MARK: Outgoing (SPEC 10.1, 10.2)
@@ -325,119 +342,44 @@ public final class SyncEngine {
         return result
     }
 
-    /// Applies a buffered pull: pass 1 table by table in apply order, then pass
-    /// 2 for the references within a table (SPEC 8.5). Throws `SyncRowError`
-    /// when a reference doesn't resolve; the caller rolls back. Returns the
-    /// envelopes written.
+    /// Applies a buffered pull: pass 1 table by table in apply order (the three
+    /// natural-key tables through `applyNaturalKeys`, SPEC 8.10), then pass 2
+    /// for the references within a table (SPEC 8.5), then the transfer-pair
+    /// rule (SPEC 8.8). Throws `SyncRowError` when a reference doesn't
+    /// resolve; the caller rolls back. Returns the envelopes written.
     private func apply(_ envelopes: [SyncEnvelope], deviceID: String) throws -> [SyncEnvelope] {
-        let nowMs = nowMs
-        let refs = SyncReferences(context: context)
-        var deleted: [String: SyncDeletedRow] = [:]
-        for record in try context.fetch(FetchDescriptor<SyncDeletedRow>()) { deleted["\(record.tableName)/\(record.uuid)"] = record }
-        var written: [(SyncEnvelope, (any SyncedRow)?)] = []
-
+        let pull = try SyncApply(context: context, deviceID: deviceID, now: now())
+        var applied: [SyncEnvelope] = []
         for table in SyncTables.all {
-            for envelope in envelopes where envelope.tbl == table.tbl {
-                let key = Self.key(envelope)
-                let row = refs.find(table: table.tbl, envelope.publicId)
-                let record = deleted[key]
-                // 8.2 step 1: a local edit is sealed before it is compared.
-                if let row { SyncMarks.seal(row, deviceID: deviceID, nowMs: nowMs) }
-                if let record { SyncMarks.seal(record, deviceID: deviceID, nowMs: nowMs) }
-                if row != nil || record != nil {
-                    let local = [row?.syncHLC, record?.syncHLC].compactMap { $0 }.max()
-                    guard HLC.isNewer(envelope.hlc.text, than: local) else { continue }
-                }
-
-                if envelope.deleted && !SyncTables.softDeleted.contains(table.tbl) {
-                    // BudgieMac hard-deletes: the row goes, a clean deleted-row record stays.
-                    if let row { remove(row, refs: refs, deleted: &deleted, at: now()) }
-                    let kept = record ?? {
-                        let new = SyncDeletedRow(tableName: table.tbl, uuid: envelope.publicId, hlc: nil, editedAt: now(), payload: Data())
-                        context.insert(new)
-                        deleted[key] = new
-                        return new
-                    }()
-                    kept.syncHLC = envelope.hlc.text
-                    kept.syncDirty = false
-                    kept.syncUnsealed = false
-                    kept.syncEditedAt = nil
-                    kept.payload = envelope.payload.jsonData
-                    written.append((envelope, nil))
-                    continue
-                }
-
-                // A live row, or a soft-deleted account or category. An undelete
-                // of a hard-deleted row brings it back with the payload sent.
-                let target: any SyncedRow
-                if let row {
-                    target = row
-                } else {
-                    guard let new = SyncCodec.insertRow(table: table.tbl, uuid: envelope.publicId, into: context) else { continue }
-                    refs.register(new)
-                    target = new
-                }
-                if let record {
-                    context.delete(record)
-                    deleted[key] = nil
-                }
-                var first = envelope.payload
-                // Pass 2 sets the category's parent, which may come later in this pull.
-                if table.tbl == "categories" { first.values["parentPublicId"] = .null }
-                try SyncCodec.write(first, into: target, refs: refs)
-                target.syncHLC = envelope.hlc.text
-                target.syncDirty = false
-                target.syncUnsealed = false
-                target.syncEditedAt = nil
-                written.append((envelope, target))
+            let incoming = envelopes.filter { $0.tbl == table.tbl }
+            if SyncTables.naturalKeys[table.tbl] != nil {
+                applied += try pull.applyNaturalKeys(table.tbl, incoming)
+                continue
+            }
+            for envelope in incoming {
+                let local = pull.local(table.tbl, envelope.publicId)
+                if local.exists { guard HLC.isNewer(envelope.hlc.text, than: local.hlc) else { continue } }
+                try pull.place(envelope.payload, hlc: envelope.hlc.text, dirty: false, row: local.row, record: local.record)
+                applied.append(envelope)
             }
         }
-
-        // Pass 2 (SPEC 8.5, 8.6): references within a table, and every
-        // reference of a deleted row (kept only as its payload here).
-        for (envelope, row) in written {
-            let fields = envelope.payload
-            if let category = row as? Category {
-                category.parent = try refs.ref(Category.self, "parentPublicId", in: fields)
-            } else if row == nil || envelope.tbl == "transactions" {
-                for field in SyncTables.table(envelope.tbl)?.fields ?? [] {
-                    guard let target = field.references, let id = fields.uuid(field.name) else { continue }
-                    if row != nil && field.name != "transferTransactionPublicId" { continue }
-                    if refs.find(table: target, id) == nil && deleted["\(target)/\(id)"] == nil {
-                        throw SyncRowError.missingReference(table: envelope.tbl, publicId: BudgieExport.id(envelope.publicId), field: field.name, target: target)
-                    }
-                }
-            }
-            // An applied row is clean: the tracker must not take it for an edit.
-            if let row { row.syncDigest = SyncPayload.digest(row) }
-        }
-        return written.map(\.0)
+        try pull.secondPass()
+        try repairHalfDeletedTransfers(in: pull)
+        return applied
     }
 
-    /// Hard-deletes a row a pull deleted. Rows that only an envelope's delete
-    /// would take with it (its category links, allocations and moves) are
-    /// deleted here too, as local edits the next round sends, so no live row
-    /// points at a row that isn't here (the web app never deletes an envelope).
-    private func remove(_ row: any SyncedRow, refs: SyncReferences, deleted: inout [String: SyncDeletedRow], at now: Date) {
-        var dependants: [any SyncedRow] = []
-        if let envelope = row as? Envelope {
-            let id = envelope.persistentModelID
-            dependants += envelope.categories as [any SyncedRow]
-            dependants += envelope.allocations as [any SyncedRow]
-            let moves = (try? context.fetch(FetchDescriptor<BudgetTransfer>())) ?? []
-            dependants += moves.filter { $0.fromEnvelope?.persistentModelID == id || $0.toEnvelope?.persistentModelID == id } as [any SyncedRow]
+    /// SPEC 8.8: after apply, a live leg whose other half is deleted is deleted
+    /// too, as a local edit: `deletedAt` and `updatedAt` are the engine clock,
+    /// dirty, sealed at once, pushed by the next round. Its link stays.
+    private func repairHalfDeletedTransfers(in pull: SyncApply) throws {
+        let legs = try context.fetch(FetchDescriptor<Transaction>(predicate: #Predicate { $0.transferUUID != nil }))
+        for leg in legs {
+            guard let partner = leg.transferUUID, pull.find("transactions", partner) == nil, pull.deleted["transactions/\(partner)"] != nil else { continue }
+            leg.updatedAt = pull.stamp
+            var payload = SyncCodec.fields(of: leg)
+            payload.values["deletedAt"] = .timestamp(pull.stamp)
+            try pull.place(payload, hlc: pull.engineEditClock(after: leg.syncHLC), dirty: true, row: leg, record: nil)
         }
-        for dependant in dependants {
-            let table = type(of: dependant).syncTable
-            let record = SyncDeletedRow(tableName: table, uuid: dependant.uuid, hlc: dependant.syncHLC, editedAt: now,
-                                        payload: SyncPayload.data(dependant, deletedAt: now))
-            context.insert(record)
-            deleted["\(table)/\(dependant.uuid)"] = record
-            refs.unregister(dependant)
-            context.delete(dependant)
-        }
-        refs.unregister(row)
-        context.delete(row)
     }
 
     /// Acknowledges the push (SPEC 10.4): stored and `stale` clear dirty where

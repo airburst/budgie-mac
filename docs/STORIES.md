@@ -212,7 +212,7 @@ Status: done (`SyncEngine.swift`, `SyncEngineTests` with an in-memory `FakeSyncS
 - The story first said an invalid pulled row is skipped and logged. SPEC 8.7 says it fails the apply like a missing reference, and the web app does that, so BudgieMac does too.
 - A pulled delete of a hard-deleted table removes the row and keeps a clean `SyncDeletedRow`. An undelete brings the row back from the payload and drops the record.
 - A pulled envelope delete also deletes the envelope's category links, allocations and moves, as local deletes the next round sends (the web app never deletes an envelope; only an import could). A live row arriving that points at an envelope this Mac only has as a deleted row fails with `missing_reference`, since BudgieMac can't link to a deleted row.
-- S-072 adds natural-key resolution inside the apply (payees, envelope categories, allocations) and the transfer-pair rule after it. Until then a pulled payee with the name of a different local payee may merge through `@Attribute(.unique)` (not yet tested).
+- S-072 added natural-key resolution inside the apply (payees, envelope categories, allocations) and the transfer-pair rule after it.
 - S-074 must decide how Start leaves unsent deleted rows (the web app's `includeUnsentReferences`): today every dirty `SyncDeletedRow` is pushed.
 
 ### S-072 Clashes, transfers and auto-posted transactions
@@ -225,7 +225,12 @@ Acceptance:
 - [unit] After a sync, an account whose reconciled total no longer adds up is reported (SPEC 8.11).
 - [unit] Every shared natural-key and transfer test case passes.
 - [self] Auto-post the same scheduled transaction in two /tmp stores and sync both: one transaction.
-Status: todo
+Status: done (`SyncApply.swift`, `AutoPostID.swift`, `SyncCollisionTests`; all 20 shared test cases now run, none skipped; 1 self-test check). Notes for later stories:
+- `SyncApply` holds one pull's state; `applyNaturalKeys` follows SPEC 8.10 as the web app's `natural-keys.ts`. Losers become dirty deleted-row records sealed at once; a winner that takes newer content is an engine edit, dirty and sealed. Deleted rows never hold a key, and BudgieMac keeps them only as records, so no tombstone store is needed.
+- SwiftData accepts a delete and an insert of the same payee name in one save. The tests read the saved store back through a fresh context to check that no two payees were merged.
+- After pass 2 a live transfer leg whose other half is a deleted-row record is deleted as an engine edit (SPEC 8.8); its link stays.
+- `Scheduling.autoPost` gives each posting `AutoPostID` (SPEC 8.9; a scheduled transfer's new other half gets the `transfer` id). An occurrence whose id is here, live or as a deleted-row record, only moves the schedule on. Recording a due transaction by hand (S-028) still makes a random id, as the web app does.
+- `SyncRoundResult.reconciliationReview` lists accounts whose reconciliation no longer adds up after a sync (SPEC 8.11), worked out fresh each time. S-076 shows it.
 
 ### S-073 Turn on sync
 As the user, I open Settings > Sync, read what syncing means, agree, and connect BudgieMac with a code.

@@ -34,33 +34,35 @@ enum SyncFixtures {
     /// Fixtures BudgieMac can't run yet, each with the story that will run it.
     /// A fixture that is neither run nor listed here fails, so a new upstream
     /// fixture is never silently ignored.
-    static let pending: [String: String] = [
-        "transfer-one-leg-deleted-remotely": "S-072 (transfer pairs)",
-        "ids": "S-072 (auto-post ids)",
-        "payee-collision-local-keeps-key": "S-072 (natural keys)",
-        "payee-collision-remote-keeps-key": "S-072 (natural keys)",
-        "payee-collision-loser-already-pushed": "S-072 (natural keys)",
-        "payee-key-held-by-deleted-row": "S-072 (natural keys)",
-        "envelope-category-collision-local-keeps-key": "S-072 (natural keys)",
-        "envelope-category-collision-remote-keeps-key": "S-072 (natural keys)",
-        "envelope-category-collision-loser-already-pushed": "S-072 (natural keys)",
-        "envelope-category-key-held-by-deleted-row": "S-072 (natural keys)",
-        "budget-allocation-collision-local-keeps-key": "S-072 (natural keys)",
-        "budget-allocation-collision-remote-keeps-key": "S-072 (natural keys)",
-        "budget-allocation-collision-loser-already-pushed": "S-072 (natural keys)",
-        "budget-allocation-key-held-by-deleted-row": "S-072 (natural keys)",
-    ]
+    static let pending: [String: String] = [:]
 
     /// The merge fixtures BudgieMac's engine runs (S-071).
-    static let running: Set<String> = [
-        "remote-newer-wins", "remote-older-ignored", "equal-hlc-ignored", "remote-delete",
-        "remote-undelete-beats-older-delete", "local-dirty-sealed-and-pushed",
-    ]
-
     /// Runs one fixture against BudgieMac's engine; nil while it can't.
+    /// Every merge fixture runs through `SyncMergeHarness` (S-071, S-072), and
+    /// the id vectors through `AutoPostID` (S-072).
     static func runner(for id: String) -> (@MainActor (_ fixture: [String: Any]) async throws -> Void)? {
-        guard running.contains(id) else { return nil }
-        return { @MainActor fixture in try await SyncMergeHarness.run(fixture) }
+        guard let fixture = try? json(id) else { return nil }
+        switch fixture["kind"] as? String {
+        case "merge": return { @MainActor fixture in try await SyncMergeHarness.run(fixture) }
+        case "ids": return { @MainActor fixture in try runIDVectors(fixture) }
+        default: return nil
+        }
+    }
+
+    /// `ids.json`: every vector gives the same input text and id; every invalid input is refused.
+    static func runIDVectors(_ fixture: [String: Any]) throws {
+        let vectors = try #require(fixture["vectors"] as? [[String: String]])
+        #expect(vectors.count >= 10)
+        for vector in vectors {
+            let schedule = vector["schedulePublicId"] ?? "", due = vector["dueDate"] ?? "", leg = vector["leg"] ?? ""
+            #expect(AutoPostID.input(schedulePublicId: schedule, dueDate: due, leg: leg) == vector["input"], "\(vector)")
+            #expect(AutoPostID.id(schedulePublicId: schedule, dueDate: due, leg: leg).map(BudgieExport.id) == vector["id"], "\(vector)")
+        }
+        let invalid = try #require(fixture["invalid"] as? [[String: String]])
+        for vector in invalid {
+            #expect(AutoPostID.id(schedulePublicId: vector["schedulePublicId"] ?? "", dueDate: vector["dueDate"] ?? "", leg: vector["leg"] ?? "") == nil,
+                    "\(vector["reason"] ?? "")")
+        }
     }
 }
 

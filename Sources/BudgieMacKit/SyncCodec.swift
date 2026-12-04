@@ -387,6 +387,13 @@ final class SyncReferences {
         return open(model)
     }
 
+    /// Every row of `table` this Mac has (live, or soft deleted).
+    func all(table: String) -> [any SyncedRow] {
+        guard let model = SyncTables.models[table] else { return [] }
+        func open<T: SyncedRow>(_ type: T.Type) -> [any SyncedRow] { Array(index(type).values) }
+        return open(model)
+    }
+
     /// A row deleted while writing a pull: nothing may point at it any more.
     func unregister(_ row: any SyncedRow) {
         indexes[type(of: row).syncTable]?[row.uuid] = nil

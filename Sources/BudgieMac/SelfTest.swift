@@ -478,6 +478,51 @@ enum SelfTest {
             context.delete(toSend)
             if let pulledRow { context.delete(pulledRow) }
             try? context.save()
+            // S-072: two stores in /tmp auto-post the same scheduled transaction offline; after syncing, one transaction.
+            let autoPostServer = SelfTestSyncServer()
+            var autoPostStores: [(container: ModelContainer, tracker: SyncTracker, engine: SyncEngine)] = []
+            for (index, device) in ["3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47", "9d2f4b61-0c3e-4a5d-8f7a-6b1c2d3e4f50"].enumerated() {
+                let url = URL(fileURLWithPath: "/tmp/BudgieMac-self-sync-\(index).store")
+                for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
+                guard let container = try? BudgieSchema.container(url: url) else { continue }
+                let tracker = SyncTracker(context: container.mainContext)
+                let state = SyncState()
+                state.enabled = true
+                state.deviceID = device
+                state.cursor = "0"
+                container.mainContext.insert(state)
+                try? container.mainContext.save()
+                autoPostStores.append((container, tracker, SyncEngine(context: container.mainContext, tracker: tracker, transport: autoPostServer.transport(device))))
+            }
+            let gymDue = Day.parse("2026-11-20")!
+            var gymID: UUID?
+            if autoPostStores.count == 2 {
+                let first = autoPostStores[0].container.mainContext
+                let gymAccount = Account(name: "Self-test Current")
+                let gym = ScheduledTransaction(account: gymAccount, payee: "Self-test Gym", amount: -30, rrule: "FREQ=MONTHLY")
+                gym.nextDueDate = gymDue
+                gym.autoPost = true
+                first.insert(gymAccount); first.insert(gym)
+                try? first.save()
+                gymID = AutoPostID.id(for: gym, due: gymDue, leg: .account)
+                _ = try? await autoPostStores[0].engine.sync()
+                _ = try? await autoPostStores[1].engine.sync()
+                for store in autoPostStores {
+                    Scheduling.autoPost(today: gymDue, in: store.container.mainContext)
+                    try? store.container.mainContext.save()
+                }
+                for index in [0, 1, 0] { _ = try? await autoPostStores[index].engine.sync() }
+            }
+            let postedIDs = autoPostStores.map { store in
+                ((try? ModelContext(store.container).fetch(FetchDescriptor<Transaction>())) ?? []).map(\.uuid)
+            }
+            check("the same auto-posted transaction from two Macs is one transaction after syncing",
+                  gymID != nil && postedIDs.count == 2 && postedIDs.allSatisfy { $0 == [gymID!] } && autoPostServer.count("transactions") == 1,
+                  "\(postedIDs.map(\.count)) transactions, \(autoPostServer.count("transactions")) on the server")
+            autoPostStores.removeAll()
+            for index in 0..<2 {
+                for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: "/tmp/BudgieMac-self-sync-\(index).store" + suffix) }
+            }
             // S-070: the app keeps a device token in the Keychain (a test service, never the real token).
             let keychain = SyncKeychain(service: "net.fairhursts.budgiemac.sync.selftest")
             try? keychain.save(DeviceToken("self-test-token"))
@@ -528,4 +573,28 @@ enum SelfTest {
         for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
         NSApp.terminate(nil)
     }
+}
+
+/// S-072: a sync server in memory for the self-test: last write wins by clock,
+/// and each device's pull is everything newer than its cursor written by others.
+@MainActor
+private final class SelfTestSyncServer {
+    private var rows: [String: (envelope: SyncEnvelope, seq: Int, device: String)] = [:]
+    private var seq = 0
+
+    func transport(_ device: String) -> SyncTransport {
+        { [self] cursor, push in
+            seq += 1
+            for envelope in push {
+                let key = "\(envelope.tbl)/\(envelope.publicId)"
+                if let stored = rows[key], !(stored.envelope.hlc < envelope.hlc) { continue }
+                rows[key] = (envelope, seq, device)
+            }
+            let after = Int(cursor) ?? 0
+            let pull = rows.values.filter { $0.seq > after && $0.device != device }.sorted { $0.seq < $1.seq }.map(\.envelope)
+            return SyncResponse(formatVersion: SyncContract.formatVersion, cursor: String(seq), more: false, pull: pull, rejected: [])
+        }
+    }
+
+    func count(_ table: String) -> Int { rows.values.filter { $0.envelope.tbl == table }.count }
 }

@@ -86,6 +86,9 @@ public enum Scheduling {
     /// S-033: records every active auto-post occurrence due within its
     /// days-in-advance window, including missed ones. Running it twice posts
     /// nothing twice, because each record moves the due date on.
+    /// S-072: each posting gets the computed id of SPEC 8.9, and an occurrence
+    /// whose id is already here (live, or deleted) was posted already, here or
+    /// on another device: the schedule only moves on.
     @discardableResult
     public static func autoPost(today: Date = Day.today, in context: ModelContext, locale: Locale = .current) -> Int {
         let schedules = (try? context.fetch(FetchDescriptor<ScheduledTransaction>())) ?? []
@@ -94,12 +97,39 @@ public enum Scheduling {
             let window = Day.calendar.date(byAdding: .day, value: max(0, schedule.daysInAdvance ?? 0), to: today)!
             var guardrail = 0
             while !schedule.isDeleted, schedule.modelContext != nil, let due = schedule.nextDueDate, due <= window, guardrail < 400 {
-                guard (try? record(schedule, in: context, locale: locale)) != nil else { break }
-                posted += 1
                 guardrail += 1
+                let accountID = AutoPostID.id(for: schedule, due: due, leg: .account)
+                if let accountID, isPosted(accountID, in: context) {
+                    advance(schedule, in: context)
+                    continue
+                }
+                guard let account = schedule.account,
+                      let (transaction, completion) = try? draft(for: schedule, locale: locale).addCompleting(to: account, in: context, locale: locale)
+                else { break }
+                if let accountID {
+                    transaction.uuid = accountID
+                    if let completion {
+                        // A transfer half made here takes its computed id; one already in
+                        // the other register keeps its own and links to the new id.
+                        if completion.created, let transferID = AutoPostID.id(for: schedule, due: due, leg: .transfer) {
+                            completion.partner.uuid = transferID
+                        }
+                        transaction.transferUUID = completion.partner.uuid
+                        completion.partner.transferUUID = accountID
+                    }
+                }
+                advance(schedule, in: context)
+                posted += 1
             }
         }
         return posted
+    }
+
+    /// Whether a transaction with this id is here, live or deleted (SPEC 8.9).
+    static func isPosted(_ id: UUID, in context: ModelContext) -> Bool {
+        let live = (try? context.fetchCount(FetchDescriptor<Transaction>(predicate: #Predicate { $0.uuid == id }))) ?? 0
+        let gone = (try? context.fetchCount(FetchDescriptor<SyncDeletedRow>(predicate: #Predicate { $0.uuid == id && $0.tableName == "transactions" }))) ?? 0
+        return live + gone > 0
     }
 
     public struct DueSoon: Equatable, Sendable {
