@@ -33,6 +33,12 @@ public final class Account {
     @Attribute(originalName: "deleted") public var softDeleted: Bool = false
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
     public var pendingReconcileBalance: Decimal?
     public var pendingReconcileDate: Date?
 
@@ -65,6 +71,12 @@ public final class Category {
     @Attribute(originalName: "deleted") public var softDeleted: Bool = false
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     /// Two levels: a parent has children, a child has no children of its own.
     public var parent: Category?
@@ -104,6 +116,12 @@ public final class Transaction {
     public var bankText: String?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(account: Account?, date: Date = Day.today, payee: String, amount: Decimal, category: Category? = nil) {
         self.account = account
@@ -123,6 +141,12 @@ public final class AccountReconciliation {
     public var notes: String?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(account: Account?, date: Date, balance: Decimal) {
         self.account = account
@@ -148,6 +172,12 @@ public final class ScheduledTransaction {
     public var transferToAccount: Account?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(account: Account?, payee: String, amount: Decimal, rrule: String) {
         self.account = account
@@ -165,6 +195,12 @@ public final class Payee {
     public var amount: Decimal?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(name: String, category: Category? = nil, amount: Decimal? = nil) {
         self.name = name
@@ -212,6 +248,12 @@ public final class Envelope {
     public var sortOrder: Int = 0
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     @Relationship(deleteRule: .cascade, inverse: \EnvelopeCategory.envelope)
     public var categories: [EnvelopeCategory] = []
@@ -232,6 +274,12 @@ public final class EnvelopeCategory {
     public var category: Category?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(envelope: Envelope?, category: Category?) {
         self.envelope = envelope
@@ -248,6 +296,12 @@ public final class BudgetAllocation {
     public var assigned: Decimal = 0
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(envelope: Envelope?, month: String, assigned: Decimal) {
         self.envelope = envelope
@@ -266,6 +320,12 @@ public final class BudgetTransfer {
     public var notes: String?
     public var createdAt: Date = Date.now
     public var updatedAt: Date?
+    // S-067: sync bookkeeping (SyncTracking.swift). Never in a payload.
+    public var syncHLC: String?
+    public var syncDirty: Bool = false
+    public var syncUnsealed: Bool = false
+    public var syncEditedAt: Date?
+    public var syncDigest: String?
 
     public init(from: Envelope?, to: Envelope?, month: String, amount: Decimal) {
         self.fromEnvelope = from
@@ -322,6 +382,7 @@ public enum BudgieSchema {
         Account.self, Category.self, Transaction.self, AccountReconciliation.self,
         ScheduledTransaction.self, Payee.self, Envelope.self, EnvelopeCategory.self,
         BudgetAllocation.self, BudgetTransfer.self, Preferences.self, ImportRule.self,
+        SyncState.self, SyncDeletedRow.self,
     ]
 
     public static func container(url: URL) throws -> ModelContainer {

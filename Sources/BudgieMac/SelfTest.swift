@@ -403,6 +403,47 @@ enum SelfTest {
                 check("restoring a backup keeps import rules and bank text", !learnedBefore.isEmpty && learning() == learnedBefore)
             }
 
+            // S-067: a store from 1.2.4 opens, and nothing is marked for sync until sync is on.
+            if let old = ProcessInfo.processInfo.environment["APP_OLD_STORE"], old.hasPrefix("/tmp/"),
+               let oldContainer = try? BudgieSchema.container(url: URL(fileURLWithPath: old)) {
+                let oldContext = oldContainer.mainContext
+                check("a store from 1.2.4 opens with all its rows",
+                      (try? oldContext.fetchCount(FetchDescriptor<Account>())) == 3
+                      && (try? oldContext.fetchCount(FetchDescriptor<Transaction>())) == 4
+                      && (try? oldContext.fetchCount(FetchDescriptor<BudgetTransfer>())) == 1)
+                check("nothing in a 1.2.4 store is marked for sync",
+                      (try? oldContext.fetchCount(FetchDescriptor<Transaction>(predicate: #Predicate { $0.syncDirty }))) == 0
+                      && (try? oldContext.fetchCount(FetchDescriptor<SyncState>())) == 0)
+            } else {
+                check("a store from 1.2.4 opens", false, "set APP_OLD_STORE to a copy in /tmp (tools/selftest.sh does)")
+            }
+            check("nothing is marked for sync while sync is off",
+                  (try? context.fetchCount(FetchDescriptor<Transaction>(predicate: #Predicate { $0.syncDirty }))) == 0
+                  && (try? context.fetchCount(FetchDescriptor<Account>(predicate: #Predicate { $0.syncDirty }))) == 0
+                  && (try? context.fetchCount(FetchDescriptor<SyncDeletedRow>())) == 0)
+            // The app's autosave runs the save hook: an edit left unsaved is marked once autosave saves it.
+            let syncState = SyncState()
+            syncState.enabled = true
+            context.insert(syncState)
+            try? context.save()
+            // A payee: Restore above replaced every row, so `wallet` is gone.
+            let autosaved = Payee(name: "Self-test Autosave")
+            context.insert(autosaved)
+            // Autosave took about 14 s here; allow a minute.
+            for _ in 0..<240 where context.hasChanges { try? await Task.sleep(for: .seconds(0.25)) }
+            let autosavedUUID = autosaved.uuid
+            let storeContext = ModelContext(model.container)
+            let stored = ((try? storeContext.fetch(FetchDescriptor<Payee>())) ?? []).first { $0.uuid == autosavedUUID }
+            check("autosave marks an unsaved edit for sync", stored?.syncDirty == true && stored?.syncUnsealed == true,
+                  context.hasChanges ? "autosave didn't save in a minute" : stored == nil ? "not in the store" : "saved but not marked")
+            context.delete(autosaved)
+            try? context.save()
+            check("deleting a row with sync on keeps its delete to send",
+                  ((try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? []).contains { $0.uuid == autosavedUUID && $0.tableName == "payees" })
+            context.delete(syncState)
+            for record in (try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? [] { context.delete(record) }
+            try? context.save()
+
             // S-049: the menu bar has every shortcut, and items that can't apply are off.
             model.sidebar = .page(.accounts)
             model.selectedTransactions = []

@@ -79,8 +79,12 @@ final class AppModel {
     /// The app's one model, for the app delegate's quit backup.
     nonisolated(unsafe) static weak var current: AppModel?
 
+    /// S-067: marks what you add, edit and delete for sync, while sync is on.
+    let syncTracker: SyncTracker
+
     init(container: ModelContainer) {
         self.container = container
+        syncTracker = SyncTracker(context: container.mainContext)
         AppModel.current = self
     }
 

@@ -131,7 +131,7 @@ Status: done (`SyncChangeTrackingSpikeTests`, 10 checks on a store in /tmp). **C
 - At `willSave`, `insertedModelsArray`, `changedModelsArray` and `deletedModelsArray` give every row with its uuid. Cascaded deletes are already in the deleted list (deleting an account lists its transactions, reconciliation and schedule; no `processPendingChanges` needed), and deleted rows are still readable, so the full last payload is built there.
 - Writes made in `willSave` go into the same save with no second save: S-067 can set the sync fields on changed rows and insert deleted-row records right there.
 - A `nullify` rule shows up as an edit (deleting a category lists the transactions that pointed at it). Inverse bookkeeping does not (deleting an account doesn't list its category as changed).
-- The sync engine writes through its own `ModelContext`; the hook observes only the main context, so applied rows are never marked as local changes.
+- ~~The sync engine writes through its own `ModelContext`~~ Corrected in S-067: the main context never picks up another context's saves, and its next save writes its stale copy back over the engine's sync fields. The engine writes through the main context inside `SyncTracker.engineWrite`, which saves pending user changes first (tracked) and then the engine's writes untracked.
 - Undo of a delete re-inserts the same uuid (`TransactionDeletion.restore`): the engine must treat an insert whose uuid has a deleted-row record as an undelete, with a new clock.
 - Autosave can't run in a test process. Nothing is lost either way (an unsaved change is reported by the next save), but S-067's self-test must check that the app's autosave fires `willSave`.
 
@@ -148,7 +148,14 @@ Acceptance:
 - [unit] A hard delete leaves a deleted-row record holding the table, uuid, clock, dirty state and the row's last full payload with `deletedAt` set (SPEC 5.5). Accounts and categories, which are soft deleted, send `deleted` as well.
 - [unit] A sync state record holds the device id, server address, cursor, last synced time, last error and consent time. The device token is not in it.
 - [self] Open a store made by 1.2.4 in /tmp: everything loads and nothing is dirty until sync is turned on.
-Status: todo
+Status: done (`SyncTracking.swift`, `SyncTrackingTests`, 4 self-test checks). Notes for later stories:
+- Each synced model has `syncHLC`, `syncDirty`, `syncUnsealed`, `syncEditedAt` (the seal rule's `edit` time) and `syncDigest`. Nothing is marked while `SyncState.enabled` is false; Start (S-074) marks every row.
+- SwiftData reports a row as changed when only an inverse relationship moved (adding a transaction "changes" its account and category) or a field was set to its own value. The hook compares a hash of the payload (`syncDigest`) and ignores those; the engine must set `syncDigest` when it applies or starts a row.
+- The engine must write through `SyncTracker.engineWrite` on the main context (see S-066's corrected note).
+- A hard delete inserts a `SyncDeletedRow` with the full payload. An insert whose uuid has one (Undo, or Import Budgie Data over the same ids in one save) takes over its clock and removes it.
+- Payloads are built by `SyncPayload` in `tables.json` order; S-069 adds decoding and the HLC. A soft-deleted account or category gets `deletedAt` from the time the change was noticed.
+- In the app, autosave took about 14 s to save an edit.
+- `Fixtures/BudgieMac-1.2.4.store` was written by BudgieMacKit at tag v1.2.4 (one row of every model, a transfer pair, a soft-deleted account and category, bank text, an import rule).
 
 ### S-068 Run the shared sync test cases
 As the developer, BudgieMac's sync passes the same test cases as the web app, so the two can't quietly disagree.
@@ -187,7 +194,7 @@ Acceptance:
 - [unit] Seal, push, pull, apply and acknowledge as SPEC 10: pushes of at most 50 rows; a push the server can't finish (5xx or a network error) is split in half and sent again, down to 10 rows; never split on a timeout or the daily limit.
 - [unit] All pull pages are collected first and applied in one save; a failure part way through leaves the store and the cursor unchanged.
 - [unit] Apply follows SPEC 8.1 to 8.8: last write wins by HLC, the table order, a second pass for category parents and transfer links, references resolved by uuid, and an invalid row in a pull skipped and logged.
-- [unit] Rows applied from a pull are clean and sealed and are not sent back.
+- [unit] Rows applied from a pull are clean and sealed and are not sent back. They are written through `SyncTracker.engineWrite` (S-067) and get a fresh `syncDigest`.
 - [unit] Every shared test case for the cycle passes (S-068).
 Status: todo
 
