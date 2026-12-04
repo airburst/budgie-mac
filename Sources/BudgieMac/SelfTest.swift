@@ -447,6 +447,13 @@ enum SelfTest {
             try? context.save()
             check("deleting a row with sync on keeps its delete to send",
                   ((try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? []).contains { $0.uuid == autosavedUUID && $0.tableName == "payees" })
+            // S-070: the app keeps a device token in the Keychain (a test service, never the real token).
+            let keychain = SyncKeychain(service: "net.fairhursts.budgiemac.sync.selftest")
+            try? keychain.save(DeviceToken("self-test-token"))
+            check("the device token is kept in the Keychain", (try? keychain.load()) == DeviceToken("self-test-token"))
+            try? keychain.delete()
+            check("signing out removes the device token", (try? keychain.load()) == .some(nil))
+            check("the sync state has no token", !Schema([SyncState.self]).entities.flatMap(\.attributes).contains { $0.name.lowercased().contains("token") })
             context.delete(syncState)
             for record in (try? context.fetch(FetchDescriptor<SyncDeletedRow>())) ?? [] { context.delete(record) }
             try? context.save()

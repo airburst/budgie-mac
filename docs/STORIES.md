@@ -191,7 +191,12 @@ Acceptance:
 - [unit] The token is stored in, read from and removed from the Keychain; it is never logged or written to the store, backups or exports.
 - [self] `build.sh` signs with the same identity every time (it refuses to fall back to ad hoc signing when sync is on), so a rebuild doesn't lose access to the token.
 - [live] Enrolling with a staging invite code returns a device id and token; a wrong code shows the server's `bad_code`.
-Status: todo
+Status: done (`SyncServer.swift`, `SyncKeychain.swift`, `SyncServerTests`, `SyncKeychainTests`, 3 self-test checks; live on staging 2026-12-04). Notes for later stories:
+- `SyncServer(address:)` takes https only (http for localhost) and has every endpoint of SPEC 9. Its session sends no cookies, caches nothing and never follows a redirect; each request times out after 30 s. `sync` checks the whole pull with `SyncCodec.envelope` before returning, so a bad envelope fails the round before anything is applied.
+- `SyncServerError.kind` gives SPEC 10.6's reaction: offline, rateLimited and dailyLimit (with `retryAfter`, from the body or the `Retry-After` header), updateNeeded, disconnected (any 401), dataReset, badCode, error. `isRetryable` is true for those three and 5xx.
+- `DeviceToken` prints and reflects as redacted. `SyncKeychain.app` stores it (generic password, this device only). The tests use their own service names.
+- `build.sh` signs with an Apple Development certificate, else "BudgieMac Local Signing" (`tools/make-signing-identity.sh`, a self-signed identity whose designated requirement is the certificate, so it is the same on every build), else ad hoc. It refuses ad hoc when `defaults read net.fairhursts.budgiemac syncEnabled` is 1 (or `BUDGIEMAC_SYNC_ON=1`) unless `--allow-adhoc`. **S-073 must set `syncEnabled` when sync is turned on** (not for an `APP_STORE` run), and clear it on sign out (S-078).
+- The live test runs with `SYNC_LIVE_URL` and `SYNC_LIVE_CODE` (an unused invite): it enrols "BudgieMac live test", lists devices, makes a device code and signs itself out. It never syncs or deletes data.
 
 ### S-071 The sync cycle
 As the user, a sync sends my changes and brings in everyone else's in one go, and a failure halfway leaves my data as it was.

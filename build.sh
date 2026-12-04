@@ -6,6 +6,7 @@
 # Usage: ./build.sh            release build, install
 #        ./build.sh --debug    debug build, install
 #        ./build.sh --open     install, then quit the running copy and open the new one
+#        ./build.sh --allow-adhoc   sign ad hoc even though sync is on (see below)
 set -euo pipefail
 # The SwiftUI and SwiftData macro plugins ship with Xcode, not the Command Line Tools.
 if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == */CommandLineTools && -d /Applications/Xcode.app ]]; then
@@ -23,12 +24,27 @@ for (( i = 1; i <= $#args; i++ )); do
 done
 
 # Sign with your Apple Development certificate when you have one (Xcode >
-# Settings > Accounts). Otherwise sign ad hoc, which is fine for your own Mac.
+# Settings > Accounts), else with "BudgieMac Local Signing"
+# (tools/make-signing-identity.sh), else ad hoc.
 identity="${SIGN_IDENTITY:-}"
 if [[ -z "$identity" ]]; then
   identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -o '"Apple Development: [^"]*"' | tr -d '"' || true)
 fi
+if [[ -z "$identity" ]] && security find-identity -p codesigning 2>/dev/null | grep -q '"BudgieMac Local Signing"'; then
+  identity="BudgieMac Local Signing"
+fi
 [[ -n "$identity" ]] || identity=-
+# S-070: once sync is on, the device token is in the Keychain, which only
+# hands it to an app with the same signature. An ad-hoc signature changes
+# with every build, so refuse it rather than make macOS ask for the login
+# password after every rebuild. The app sets syncEnabled when you turn sync on.
+sync_on="${BUDGIEMAC_SYNC_ON:-$(defaults read net.fairhursts.budgiemac syncEnabled 2>/dev/null || echo 0)}"
+if [[ "$identity" == - && "$sync_on" == 1 && " $* " != *" --allow-adhoc "* ]]; then
+  echo "Sync is on, so BudgieMac needs the same signature on every build, and there is no signing identity."
+  echo "Run tools/make-signing-identity.sh once (or sign in to Xcode for an Apple Development certificate),"
+  echo "or add --allow-adhoc and expect macOS to ask for your login password when the new build reads its sync token."
+  exit 1
+fi
 
 swift build -c $config --package-path "$here" --scratch-path "$scratch" 2>&1 | grep -E "error|warning|Build complete" | grep -v "^\[" || true
 bin="$scratch/$config/$name"
