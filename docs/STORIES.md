@@ -89,3 +89,198 @@ Acceptance:
 - [self] Restoring a backup keeps Import Rules and bank text.
 Status: done (rules go in a top-level `budgieMacImportRules` list and bank text in a `bankText` field on transactions, both only when there are any, so other exports are byte for byte as before. Budgie's own `parsePortableData` accepts the file, and its checksum covers the rules. Import Budgie Data replaces the rules too, so a file from Budgie leaves none.)
 
+
+## M10 Sync
+
+BudgieMac syncs with the Budgie sync server, the same one the web app (PWA)
+uses, so the phone sees what the Mac records and the other way round. The
+goal is to Start sync from BudgieMac as the first device on production, then
+connect the phone.
+
+The rules are written down and proven on the web. Where a story and the
+contract differ, the contract wins:
+
+- Contract: `../budgie/sync-server/contract/SPEC.md` (sections cited as
+  "SPEC 8.10"), table list `tables.json`, version `VERSION`.
+- Shared test cases: `../budgie/sync-server/contract/fixtures/`.
+- Reference engine: `../budgie/src/services/sync/` (TypeScript), and the web
+  Settings > Sync screens in `../budgie/src/pages/Settings/sync/` for wording.
+- Servers: staging `https://budgie-sync-staging.mark-fairhurst.workers.dev`
+  for development; production `https://budgie-sync.mark-fairhurst.workers.dev`
+  only in S-080. Invite codes come from `sync-server/` in the Budgie repo
+  (`bun run new-invite <user> --remote --env staging`).
+
+What stays on this Mac and is never sent: bank text, import rules, account
+order, preferences, keyboard shortcuts and a reconciliation in progress
+(`pendingReconcileBalance` and `pendingReconcileDate`). Applying a row from the
+server never overwrites them.
+
+Tags as before, plus **[live]**: a check by hand against the staging server,
+with a store in /tmp, never the real database.
+
+### S-066 Spike: catch every change and delete
+As the developer, I know how BudgieMac will notice every insert, edit and delete, so nothing is left out of a sync.
+Acceptance:
+- [unit] Compare a `ModelContext` save hook (`willSave` / `didSave` notifications) with SwiftData history (`HistoryDescriptor`), on a /tmp store: each must report inserts, edits and deletes of all 10 synced models (accounts, categories, transactions, account reconciliations, scheduled transactions, payees, envelopes, envelope categories, budget allocations, budget transfers), with the row's uuid.
+- [unit] Deletes include the rows a delete cascades to (deleting an account deletes its transactions and reconciliations; deleting a transfer deletes its other half).
+- [unit] The chosen way can build a deleted row's full last payload (SPEC 5.5): either before it is gone, or from history.
+- [unit] Undo and Redo of an edit, add and delete are caught like any other change.
+- [unit] Changes written by the sync engine itself can be told apart, so applying a pull does not mark rows as changed.
+- The spike ends with a short note in this story naming the way chosen and why, and the delete calls (about 33) it was checked against.
+Status: todo
+
+### S-067 Sync fields on the models
+As the user, my existing data keeps loading after the update, and every change I make from now on is remembered until it has been synced.
+Depends: S-066
+Acceptance:
+- [unit] The 10 synced models gain a sync clock (HLC, SPEC 7) and the dirty and sealed state of SPEC 8.3; every new field has a default, so a store from 1.2.4 opens unchanged.
+- [unit] Adding, editing or deleting a row makes it dirty and unsealed (SPEC 8.3); an edit made while a push is in flight keeps it dirty after the acknowledgement.
+- [unit] A hard delete leaves a deleted-row record holding the table, uuid, clock, dirty state and the row's last full payload with `deletedAt` set (SPEC 5.5). Accounts and categories, which are soft deleted, send `deleted` as well.
+- [unit] A sync state record holds the device id, server address, cursor, last synced time, last error and consent time. The device token is not in it.
+- [self] Open a store made by 1.2.4 in /tmp: everything loads and nothing is dirty until sync is turned on.
+Status: todo
+
+### S-068 Run the shared sync test cases
+As the developer, BudgieMac's sync passes the same test cases as the web app, so the two can't quietly disagree.
+Depends: S-067
+Acceptance:
+- [unit] `tools/copy-sync-fixtures.sh` copies `../budgie/sync-server/contract/fixtures/` and `VERSION` into `Tests/BudgieMacKitTests/Fixtures/`.
+- [unit] A test fails when the copied `VERSION` differs from the contract version BudgieMac says it implements.
+- [unit] Every fixture runs under `swift test`; a fixture BudgieMac can't run yet is listed by name as skipped, never silently ignored.
+Status: todo
+
+### S-069 Write and read rows the way the server expects
+As the developer, BudgieMac turns its rows into the server's row format and back without losing anything.
+Depends: S-067
+Acceptance:
+- [unit] HLC encode, compare, increment and the seal rule match SPEC 7, including the drift limit (SPEC 7.4).
+- [unit] Each table encodes with the `BudgieExport` row shapes (SPEC 5.3), minus the pending reconciliation fields; bank text, import rules and account order are never in a payload.
+- [unit] Decoding checks every field against SPEC 5 and refuses a bad row by table and uuid (SPEC 8.7) instead of crashing; unknown fields are kept and ignored (SPEC 5.6).
+- [unit] Encoding a row and decoding it gives the same row, for every table, including deleted rows.
+Status: todo
+
+### S-070 Talk to the sync server
+As the user, BudgieMac connects to the sync server securely and keeps its device token in the Keychain.
+Depends: S-069
+Acceptance:
+- [unit] `URLSession` calls for health, enrol, sync, device code, device list, remove device and delete data (SPEC 9), with the token as a bearer header and a timeout on each.
+- [unit] Errors map as SPEC 2.4 and 10.6: offline, rate limited (with retry after), daily limit, update needed, disconnected (401), data reset (409) and other errors.
+- [unit] The token is stored in, read from and removed from the Keychain; it is never logged or written to the store, backups or exports.
+- [self] `build.sh` signs with the same identity every time (it refuses to fall back to ad hoc signing when sync is on), so a rebuild doesn't lose access to the token.
+- [live] Enrolling with a staging invite code returns a device id and token; a wrong code shows the server's `bad_code`.
+Status: todo
+
+### S-071 The sync cycle
+As the user, a sync sends my changes and brings in everyone else's in one go, and a failure halfway leaves my data as it was.
+Depends: S-068, S-070
+Acceptance:
+- [unit] Seal, push, pull, apply and acknowledge as SPEC 10: pushes of at most 50 rows; a push the server can't finish (5xx or a network error) is split in half and sent again, down to 10 rows; never split on a timeout or the daily limit.
+- [unit] All pull pages are collected first and applied in one save; a failure part way through leaves the store and the cursor unchanged.
+- [unit] Apply follows SPEC 8.1 to 8.8: last write wins by HLC, the table order, a second pass for category parents and transfer links, references resolved by uuid, and an invalid row in a pull skipped and logged.
+- [unit] Rows applied from a pull are clean and sealed and are not sent back.
+- [unit] Every shared test case for the cycle passes (S-068).
+Status: todo
+
+### S-072 Clashes, transfers and auto-posted transactions
+As the user, when two devices add the same payee, budget amount or envelope category while offline, I end up with one, and a scheduled transaction posted on two devices appears once.
+Depends: S-071
+Acceptance:
+- [unit] Natural-key clashes follow SPEC 8.10 for payees, envelope categories and budget allocations. A payee arriving with the name of a different payee here never silently merges through `@Attribute(.unique)`.
+- [unit] Transfer pairs follow SPEC 8.8.
+- [unit] `Scheduling.autoPost` gives each posting the deterministic uuid of SPEC 8.9, so the same posting from the phone and the Mac is one transaction.
+- [unit] After a sync, an account whose reconciled total no longer adds up is reported (SPEC 8.11).
+- [unit] Every shared natural-key and transfer test case passes.
+- [self] Auto-post the same scheduled transaction in two /tmp stores and sync both: one transaction.
+Status: todo
+
+### S-073 Turn on sync
+As the user, I open Settings > Sync, read what syncing means, agree, and connect BudgieMac with a code.
+Depends: S-070
+Acceptance:
+- [snap] A Sync tab with sync off: what sync does and a Turn On Sync… button.
+- [snap] The consent sheet lists what is sent and what stays on this Mac, says the server copy stays until deleted and backups last up to 7 days; Continue stays disabled until "I understand, and I agree" is ticked.
+- [snap] Connect: Code and Device name (the Mac's name filled in) and Connect; a wrong or used code says so and changes nothing.
+- [unit] Nothing is sent to the server before consent; consent time and app version are recorded.
+UX:
+- Flow: BudgieMac > Settings… (⌘,) > Sync -> Turn On Sync… -> consent sheet -> Continue -> Code and Device name -> Connect -> Start or Join (S-074, S-075)
+- Surface: a Settings tab (new `SettingsTab` case, one grouped Form); consent in a sheet
+- States: sync off, connecting, wrong code, offline, already connected
+- Words: as the web app's consent screen (`SyncConsentStep.tsx`), plus "Bank text and import rules stay on this Mac". Add Sync, Device, Invite code and Device code to the glossary first.
+Status: todo
+
+### S-074 Start sync from this Mac
+As the user, when the server has none of my data, Start uploads my budget from BudgieMac, and I see it go.
+Depends: S-071, S-073
+Acceptance:
+- [unit] Start is refused when the server already holds data; Join is offered instead.
+- [unit] Start sends every live row, plus only those deleted rows a live row refers to, repeated until nothing more is added (SPEC 11.1). Other deleted rows stay on this Mac unsent.
+- [unit] Ids that are not UUIDs can't occur (every model has a `uuid`); a row that fails to encode stops Start before anything is sent and names the row.
+- [snap] A progress panel while it uploads: "Uploading your budget", "500 of 1,545 items sent", a bar that fills, and "This can take a few minutes. Keep BudgieMac open until it finishes."
+- [live] Start a /tmp copy of a real store on staging; a web app that Joins has the same rows (compare a Budgie data file from each).
+UX:
+- Flow: Settings > Sync, after Connect -> "The cloud is empty" -> Start Sync -> progress -> status
+- Words: "Start Sync", "Uploading your budget", "Getting ready…", "All 1,545 items sent. Finishing…"
+Status: todo
+
+### S-075 Join on a Mac that has data
+As the user, I connect BudgieMac to data already in the cloud; it replaces what is on this Mac but keeps my bank text and import rules.
+Depends: S-071, S-073
+Acceptance:
+- [snap] Join warns that this Mac's data will be replaced, offers Back Up Now first, and asks again in a confirmation.
+- [unit] Join follows SPEC 11.2: nothing from this Mac's old data is ever sent; everything is pulled and applied in one save; if the join fails, the data is as it was.
+- [unit] Bank text and import rules are kept for transactions and payees whose uuid comes back from the server; account shortcuts and account order are remapped by uuid and dropped when they don't resolve.
+- [snap] A progress panel while it downloads: "Downloading your budget", "1,200 items received", a sliding bar.
+- [live] Join a /tmp store to staging data Started from the web; a Budgie data file from it matches the server.
+Status: todo
+
+### S-076 Sync by itself, and Sync Now
+As the user, BudgieMac syncs without me thinking about it, and I can sync now and see whether it worked.
+Depends: S-074
+Acceptance:
+- [unit] Sync runs at launch (before auto-post, waiting at most 3 seconds), when the app becomes active, about 5 seconds after an edit, and every 5 minutes while open; one sync at a time.
+- [snap] Settings > Sync shows Status, Last synced, Changes waiting and Last error, and the server's last backup time with a warning after 2 days.
+- [snap] A status item in the window shows Synced, Waiting (with a count), Offline or Sync Error, and opens Settings > Sync.
+- [unit] Clock ahead, update needed, disconnected and daily limit each show one notice, as the web app's wording.
+- [self] Sync Now with a change waiting sends it and the status becomes Synced.
+UX:
+- Flow: File > Sync Now (⌃⌘S, or the next free shortcut) or the Sync Now button in Settings > Sync
+- Words: "Sync Now", "Up to date", "Changes waiting to upload", "Offline"
+Status: todo
+
+### S-077 Devices and Add a Device
+As the user, I see which devices sync, remove one, and get a code to connect my phone.
+Depends: S-073
+Acceptance:
+- [snap] Settings > Sync lists devices with name, added and last seen, "This Mac" marked.
+- [snap] Add a Device shows a code and when it expires (about 10 minutes), with Copy.
+- [self] Removing another device asks first; removing this Mac signs it out.
+Status: todo
+
+### S-078 Stop syncing, sign out and delete cloud data
+As the user, I can stop syncing on this Mac, sign it out, or delete my data from the server, and I'm told when another device did.
+Depends: S-076
+Acceptance:
+- [unit] Stop Syncing keeps the data, token and cursor; turning it on again needs no code (SPEC 11.4).
+- [unit] Sign Out removes this device on the server and forgets the token and cursor; local data stays.
+- [unit] Delete Cloud Data asks twice, deletes the server copy and turns sync off here; another device's `data_reset` turns sync off there with a notice.
+- [snap] A danger zone at the bottom of the tab with the three actions and what each removes.
+Status: todo
+
+### S-079 Backups and Import Budgie Data while synced
+As the user, restoring a backup or importing a Budgie data file while synced does what I expect on every device.
+Depends: S-074
+Acceptance:
+- [unit] Restore or import while synced replaces this Mac's data and then sends it as ordinary changes with fresh clocks, so it wins on every device ("restore wins"); the confirmation says so.
+- [unit] A file that can't be synced (a row that fails to encode) is refused before anything changes, naming the row.
+- [self] Restore a backup in a synced /tmp store, sync, and a second /tmp store that Joins matches it.
+Status: todo
+
+### S-080 Go live: BudgieMac starts, the phone joins
+As the user, my real budget syncs between BudgieMac and my phone.
+Depends: S-074, S-075, S-076, S-077, S-078, S-079
+Acceptance:
+- BudgieMac release built with the production server address; the web app's `VITE_SYNC_SERVER_URL` points at production too.
+- A backup made just before; an invite code made for the production user.
+- BudgieMac Starts; the phone joins with a code from Add a Device; a Budgie data file from each matches.
+- An edit on each side shows on the other within a sync.
+Status: todo
