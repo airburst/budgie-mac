@@ -625,6 +625,27 @@ enum SelfTest {
                     check("Join replaces this Mac's budget with the cloud's, and sends none of the old one",
                           joined && names == ["Self-test Current"] && startServer.count("accounts") == 1 && startServer.count("transactions") == 1,
                           "\(names)")
+                    // S-077: removing another device asks first and revokes only it; removing this Mac signs it out.
+                    try? model.syncKeychain.save(DeviceToken("self-test-token"))
+                    var revoked: [String] = []
+                    let phone = SyncDeviceList.Device(id: startDevice, name: "Self-test Phone", createdAt: .now, lastSeenAt: nil, current: false)
+                    let window = NSApp.mainAppWindow
+                    model.confirmRemoveDevice(phone, in: window)
+                    try? await Task.sleep(for: .seconds(0.5))
+                    let asked = window?.attachedSheet != nil
+                    if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
+                    check("removing a device asks first", asked && revoked.isEmpty)
+                    let other = try? await SyncDevices.remove(startDevice, in: joinContext, tracker: joinTracker,
+                                                              keychain: model.syncKeychain) { id throws(SyncServerError) in revoked.append(id) }
+                    check("removing another device revokes only it", other == false && revoked == [startDevice]
+                          && SyncState.current(in: joinContext)?.deviceID == joinDevice)
+                    let me = try? await SyncDevices.remove(joinDevice, in: joinContext, tracker: joinTracker,
+                                                           keychain: model.syncKeychain) { id throws(SyncServerError) in revoked.append(id) }
+                    let after = SyncState.current(in: joinContext)
+                    check("removing this Mac signs it out and keeps its budget",
+                          me == true && revoked.last == joinDevice && after?.deviceID == nil && after?.enabled == false
+                          && (try? model.syncKeychain.load()) == .some(nil)
+                          && ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).count == 1)
                 }
                 for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }
             }

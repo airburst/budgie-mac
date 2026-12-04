@@ -106,6 +106,12 @@ final class AppModel {
     /// When the server last backed up this budget; `serverBackupKnown` once asked.
     var serverBackupAt: Date?
     var serverBackupKnown = false
+    /// S-077: the devices that sync (nil until listed), and why listing or removing failed.
+    var syncDevices: [SyncDeviceList.Device]?
+    var syncDevicesProblem: String?
+    /// Add a Device: the code, while its sheet is open.
+    var syncDeviceCode: SyncDeviceCode?
+    var syncMakingCode = false
     @ObservationIgnored var syncController: SyncController?
     @ObservationIgnored var syncScheduler: SyncScheduler?
     /// Opens Settings, for menu commands (they can't read the environment).

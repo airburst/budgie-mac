@@ -58,6 +58,7 @@ struct SyncSettings: View {
             }
         }
         .sheet(item: $model.syncSetup) { flow in SyncSetupSheet(flow: flow) }
+        .sheet(item: $model.syncDeviceCode) { code in SyncDeviceCodeSheet(code: code) }
     }
 
     @ViewBuilder
@@ -85,6 +86,7 @@ struct SyncSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        if model.syncRun == nil { devices(state) }
         if let run = model.syncRun {
             Section { SyncProgressPanel(run: run) }
         } else if state.cursor == nil {
@@ -114,12 +116,58 @@ struct SyncSettings: View {
             }
         }
         LabeledContent("Last Server Backup", value: SyncSettings.backupText(model.serverBackupAt, known: model.serverBackupKnown))
-            .task(id: state.cursor) { await model.checkServerBackup() }
         if SyncSettings.backupIsLate(model.serverBackupAt, known: model.serverBackupKnown) {
             Label("That's more than 2 days ago, so the nightly server backup may be failing.", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// S-077: the devices that sync, Remove…, and Add a Device….
+    @ViewBuilder
+    private func devices(_ state: SyncState) -> some View {
+        Section {
+            if let devices = model.syncDevices {
+                ForEach(devices, id: \.id) { device in
+                    LabeledContent {
+                        Button(device.current ? "Sign Out…" : "Remove…") { model.confirmRemoveDevice(device, in: NSApp.keyWindow) }
+                    } label: {
+                        HStack(spacing: Space.sm) {
+                            Text(device.name)
+                            if device.current {
+                                Text("This Mac")
+                                    .font(.caption)
+                                    .padding(.horizontal, Space.xs)
+                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                            }
+                        }
+                        Text(SyncSettings.deviceDates(device))
+                    }
+                }
+            } else if model.syncDevicesProblem == nil {
+                LabeledContent("Checking…") { ProgressView().controlSize(.small) }
+            }
+            LabeledContent("To connect your phone or another computer, make a code here and enter it there.") {
+                Button(model.syncMakingCode ? "Making a Code…" : "Add a Device…") { Task { await model.addSyncDevice() } }
+                    .disabled(model.syncMakingCode)
+            }
+        } header: {
+            Text("Devices")
+        } footer: {
+            if let problem = model.syncDevicesProblem {
+                Label(problem, systemImage: "exclamationmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: state.deviceID) { await model.loadSyncDevices() }
+    }
+
+    static func deviceDates(_ device: SyncDeviceList.Device) -> String {
+        let added = device.createdAt.formatted(date: .abbreviated, time: .omitted)
+        let seen = device.lastSeenAt?.formatted(date: .abbreviated, time: .shortened) ?? "not yet"
+        return "Added \(added), last seen \(seen)"
     }
 
     static func errorText(_ status: SyncStatusView) -> String {
@@ -309,6 +357,53 @@ struct SyncSetupSheet: View {
             }
         }
         .onAppear { codeFocused = true }
+    }
+}
+
+/// S-077: Add a Device…: the code, when it expires, and Copy.
+struct SyncDeviceCodeSheet: View {
+    let code: SyncDeviceCode
+    @Environment(AppModel.self) private var model
+    @State private var copied = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent {
+                    Button(copied ? "Copied" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code.code, forType: .string)
+                        copied = true
+                    }
+                } label: {
+                    Text(code.code)
+                        .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Device code \(code.code)")
+                }
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(SyncDevices.expiry(code.expiresAt, now: context.date))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                SheetHeading(title: "Add a Device",
+                             text: "In Budgie on your phone or on the web, or in BudgieMac on another Mac, turn on sync and enter this code.")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fitsContent()
+        .noInitialFocus()
+        .navigationTitle("Add a Device")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    model.syncDeviceCode = nil
+                    Task { await model.loadSyncDevices() }
+                }
+            }
+        }
     }
 }
 

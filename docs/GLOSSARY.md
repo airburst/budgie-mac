@@ -70,6 +70,9 @@ new term.
 | Continue Upload                     | Carry on a first upload that stopped before it finished                            | Resume, Retry            |
 | Join                                | Replace this Mac's budget with the cloud's, so it syncs with your other devices    | Download, Restore, Pull  |
 | Sync Now                            | Send this Mac's changes and get other devices' at once (File > Sync Now, ⌃⌘S)       | Refresh, Sync, Update    |
+| Add a Device                        | Make a device code to connect another device ("Add a Device…")                     | Pair, Invite, Link       |
+| Remove Device                       | Stop another device syncing; it needs a new code to connect again                  | Revoke, Unlink, Delete   |
+| Sign Out                            | Disconnect this Mac from sync; its budget stays here, a new code connects it again  | Log Out, Disconnect      |
 
 ## Retired Budgie names
 

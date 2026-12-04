@@ -107,6 +107,11 @@ public struct SyncEnrolment: Equatable, Sendable, CustomStringConvertible {
 public struct SyncDeviceCode: Equatable, Sendable, Decodable {
     public let code: String
     public let expiresAt: Date
+
+    public init(code: String, expiresAt: Date) {
+        self.code = code
+        self.expiresAt = expiresAt
+    }
 }
 
 /// `GET /v1/devices` (SPEC 9.5).
@@ -117,6 +122,14 @@ public struct SyncDeviceList: Equatable, Sendable, Decodable {
         public let createdAt: Date
         public let lastSeenAt: Date?
         public let current: Bool
+
+        public init(id: String, name: String, createdAt: Date, lastSeenAt: Date?, current: Bool) {
+            self.id = id
+            self.name = name
+            self.createdAt = createdAt
+            self.lastSeenAt = lastSeenAt
+            self.current = current
+        }
     }
     /// Absent from older servers.
     public let lastSnapshotAt: Date?

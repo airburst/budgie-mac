@@ -336,6 +336,16 @@ enum Snapshot {
         state.deviceName = "Mark's MacBook Pro"
         state.serverURL = "https://sync.example.com"
         try? context.save()
+        // S-077: the devices that sync.
+        let now = Date.now
+        model.syncDevices = [
+            SyncDeviceList.Device(id: "3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47", name: "Mark's MacBook Pro",
+                                  createdAt: now.addingTimeInterval(-14 * 86400), lastSeenAt: now.addingTimeInterval(-60), current: true),
+            SyncDeviceList.Device(id: "9d2f4b61-0c3e-4a5d-8f7a-6b1c2d3e4f50", name: "Mark's iPhone",
+                                  createdAt: now.addingTimeInterval(-13 * 86400), lastSeenAt: now.addingTimeInterval(-3 * 3600), current: false),
+            SyncDeviceList.Device(id: "6a0e3f2b-1c4d-4e5f-8a9b-0c1d2e3f4a5b", name: "Budgie on the web",
+                                  createdAt: now.addingTimeInterval(-86400), lastSeenAt: nil, current: false),
+        ]
         for mode in ["light", "dark"] {
             NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
             try? await Task.sleep(for: .seconds(0.8))
@@ -376,6 +386,12 @@ enum Snapshot {
             model.serverBackupAt = Date.now.addingTimeInterval(-3 * 86400)
             try? await Task.sleep(for: .seconds(0.8))
             capture(to: "\(dir)/settings-sync-error-\(mode).png", window: settings())
+            // S-077: Add a Device….
+            model.syncDeviceCode = SyncDeviceCode(code: "7KQ2-M9XD", expiresAt: Date.now.addingTimeInterval(SyncDevices.codeLifetime))
+            try? await Task.sleep(for: .seconds(1))
+            capture(to: "\(dir)/sync-device-code-\(mode).png", window: settings(), withSheet: true)
+            model.syncDeviceCode = nil
+            try? await Task.sleep(for: .seconds(0.5))
         }
         // The window's status item, and a notice.
         settings()?.close()
@@ -394,6 +410,7 @@ enum Snapshot {
         model.serverBackupKnown = false
         model.serverBackupAt = nil
         model.syncCloudHasData = nil
+        model.syncDevices = nil
         context.delete(state)
         try? context.save()
     }

@@ -319,7 +319,14 @@ Acceptance:
 - [snap] Settings > Sync lists devices with name, added and last seen, "This Mac" marked.
 - [snap] Add a Device shows a code and when it expires (about 10 minutes), with Copy.
 - [self] Removing another device asks first; removing this Mac signs it out.
-Status: todo
+Status: done. `SyncDevices` (kit) removes a device and signs this Mac out
+(revoke, then forget the token, device id and cursor; sync off; budget and
+consent kept; a 401 or 404 still signs out; offline changes nothing unless
+`force`, for S-078). Settings > Sync lists devices with "This Mac" marked;
+Sign Out… on this Mac, Remove… on the others, each confirmed. Add a Device…
+shows the code, its expiry (refreshed every 30 s) and Copy. Signing out
+clears the `syncEnabled` signing default. Snapshots `settings-sync-on`,
+`sync-device-code`; 4 unit tests, 3 self-test checks.
 
 ### S-078 Stop syncing, sign out and delete cloud data
 As the user, I can stop syncing on this Mac, sign it out, or delete my data from the server, and I'm told when another device did.

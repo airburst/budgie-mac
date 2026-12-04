@@ -198,6 +198,11 @@ public final class SyncController {
     /// Whether a sync is running.
     public var isSyncing: Bool { current != nil }
 
+    /// Waits for a running sync, if any, without starting one.
+    public func idle() async {
+        if let current { _ = await current.value }
+    }
+
     /// Syncs now, or waits for the sync already running. Never throws: the
     /// outcome is the status. Does nothing while sync is off, not started,
     /// stopped, or the server asked to wait.
