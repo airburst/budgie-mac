@@ -74,140 +74,48 @@ public final class SyncDeletedRow {
     }
 }
 
-/// A model that syncs: one of the ten tables of SPEC 5.3.
+/// A model that syncs: one of the ten tables of SPEC 5.3. Each model's fields
+/// are in SyncCodec.swift.
 protocol SyncedRow: PersistentModel {
     /// The SPEC `tbl` name.
     static var syncTable: String { get }
-    var uuid: UUID { get }
-    var createdAt: Date { get }
-    var updatedAt: Date? { get }
+    /// A new, empty row, for a row that arrives from the server.
+    static func syncNew() -> Self
+    var uuid: UUID { get set }
+    var createdAt: Date { get set }
+    var updatedAt: Date? { get set }
     var syncHLC: String? { get set }
     var syncDirty: Bool { get set }
     var syncUnsealed: Bool { get set }
     var syncEditedAt: Date? { get set }
     var syncDigest: String? { get set }
-    /// Accounts and categories are soft deleted (`deleted` in their payload).
-    var isSoftDeleted: Bool { get }
-    /// The table's fields after the four common ones, in `tables.json` order.
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)]
+    /// When a soft-deleted account or category was deleted; nil for live rows and other tables.
+    var softDeletedAt: Date? { get }
+    /// Keeps `softDeletedAt` in step with a local soft delete or undelete.
+    func noteSoftDelete(at now: Date)
+    /// The table's own fields (not the four common ones, not `deleted`).
+    func syncValues() -> [String: SyncValue]
+    /// Writes a checked payload's own fields over the row (SyncCodec.write does the common ones).
+    func applySync(_ fields: SyncFields, refs: SyncReferences) throws(SyncRowError)
 }
 
 extension SyncedRow {
-    var isSoftDeleted: Bool { false }
+    var softDeletedAt: Date? { nil }
+    func noteSoftDelete(at now: Date) {}
 }
 
+/// A row's payload as JSON (SPEC 5), and the hash the tracker compares.
 enum SyncPayload {
-    typealias JSON = BudgieExport.JSON
-
-    static func ref(_ uuid: UUID?) -> JSON { uuid.map { .string(BudgieExport.id($0)) } ?? .null }
-    static func day(_ date: Date?) -> JSON { date.map { .string(Day.string($0)) } ?? .null }
-    static func number(_ value: Decimal?) -> JSON { value.map(JSON.number) ?? .null }
-    static func text(_ value: String?) -> JSON { value.map(JSON.string) ?? .null }
-
-    /// The row's payload (SPEC 5). A live row is deleted only if soft deleted;
-    /// `deletedAt` is set exactly when it is (SPEC 5.5).
-    static func object(_ row: any SyncedRow, deletedAt: Date? = nil) -> JSON {
-        let deleted = deletedAt != nil || row.isSoftDeleted
-        let stamp = deletedAt ?? (row.isSoftDeleted ? (row.syncEditedAt ?? row.updatedAt ?? row.createdAt) : nil)
-        return .object([
-            ("publicId", .string(BudgieExport.id(row.uuid))),
-            ("createdAt", .string(BudgieExport.timestamp(row.createdAt))),
-            ("updatedAt", row.updatedAt.map { .string(BudgieExport.timestamp($0)) } ?? .null),
-            ("deletedAt", stamp.map { .string(BudgieExport.timestamp($0)) } ?? .null),
-        ] + row.syncFields(deleted: deleted))
+    static func object(_ row: any SyncedRow, deletedAt: Date? = nil) -> BudgieExport.JSON {
+        SyncCodec.fields(of: row, deletedAt: deletedAt).json
     }
 
     static func data(_ row: any SyncedRow, deletedAt: Date? = nil) -> Data {
-        Data(object(row, deletedAt: deletedAt).text.utf8)
+        SyncCodec.fields(of: row, deletedAt: deletedAt).jsonData
     }
 
     static func digest(_ row: any SyncedRow) -> String {
         SHA256.hash(data: data(row)).prefix(16).map { String(format: "%02x", $0) }.joined()
-    }
-}
-
-extension Account: SyncedRow {
-    static var syncTable: String { "accounts" }
-    var isSoftDeleted: Bool { softDeleted }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("name", .string(name)), ("number", SyncPayload.text(number)), ("type", .string(typeRaw)),
-         ("balance", .number(openingBalance)), ("currency", .string(currency)), ("notes", SyncPayload.text(notes)),
-         ("interestRate", SyncPayload.number(interestRate)), ("creditLimit", SyncPayload.number(creditLimit)),
-         ("deleted", .bool(deleted))]
-    }
-}
-
-extension Category: SyncedRow {
-    static var syncTable: String { "categories" }
-    var isSoftDeleted: Bool { softDeleted }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("parentPublicId", SyncPayload.ref(parent?.uuid)), ("name", .string(name)), ("expenseType", .string(kindRaw)),
-         ("deleted", .bool(deleted))]
-    }
-}
-
-extension Envelope: SyncedRow {
-    static var syncTable: String { "envelopes" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("name", .string(name)), ("active", .bool(active)), ("sortOrder", .number(Decimal(sortOrder)))]
-    }
-}
-
-extension Transaction: SyncedRow {
-    static var syncTable: String { "transactions" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("accountPublicId", SyncPayload.ref(account?.uuid)), ("categoryPublicId", SyncPayload.ref(category?.uuid)),
-         ("date", SyncPayload.day(date)), ("payee", .string(payee)), ("amount", .number(amount)),
-         ("notes", SyncPayload.text(notes)), ("cleared", .bool(cleared)), ("reconciled", .bool(reconciled)),
-         ("transferTransactionPublicId", SyncPayload.ref(transferUUID))]
-    }
-}
-
-extension AccountReconciliation: SyncedRow {
-    static var syncTable: String { "account_reconciliations" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("accountPublicId", SyncPayload.ref(account?.uuid)), ("date", SyncPayload.day(date)),
-         ("balance", .number(balance)), ("notes", SyncPayload.text(notes))]
-    }
-}
-
-extension ScheduledTransaction: SyncedRow {
-    static var syncTable: String { "scheduled_transactions" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("accountPublicId", SyncPayload.ref(account?.uuid)), ("categoryPublicId", SyncPayload.ref(category?.uuid)),
-         ("payee", .string(payee)), ("amount", .number(amount)), ("rrule", .string(rrule)),
-         ("nextDueDate", SyncPayload.day(nextDueDate)), ("autoPost", .bool(autoPost)),
-         ("daysInAdvance", daysInAdvance.map { .number(Decimal($0)) } ?? .null), ("notes", SyncPayload.text(notes)),
-         ("active", .bool(active)), ("transferToAccountPublicId", SyncPayload.ref(transferToAccount?.uuid))]
-    }
-}
-
-extension Payee: SyncedRow {
-    static var syncTable: String { "payees" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("name", .string(name)), ("categoryPublicId", SyncPayload.ref(category?.uuid)), ("amount", SyncPayload.number(amount))]
-    }
-}
-
-extension EnvelopeCategory: SyncedRow {
-    static var syncTable: String { "envelope_categories" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("envelopePublicId", SyncPayload.ref(envelope?.uuid)), ("categoryPublicId", SyncPayload.ref(category?.uuid))]
-    }
-}
-
-extension BudgetAllocation: SyncedRow {
-    static var syncTable: String { "budget_allocations" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("envelopePublicId", SyncPayload.ref(envelope?.uuid)), ("month", .string(month)), ("assigned", .number(assigned))]
-    }
-}
-
-extension BudgetTransfer: SyncedRow {
-    static var syncTable: String { "budget_transfers" }
-    func syncFields(deleted: Bool) -> [(String, BudgieExport.JSON)] {
-        [("fromEnvelopePublicId", SyncPayload.ref(fromEnvelope?.uuid)), ("toEnvelopePublicId", SyncPayload.ref(toEnvelope?.uuid)),
-         ("month", .string(month)), ("amount", .number(amount)), ("notes", SyncPayload.text(notes))]
     }
 }
 
@@ -300,6 +208,7 @@ public final class SyncTracker {
     }
 
     private func mark(_ row: any SyncedRow, at now: Date, onlyIfChanged: Bool = false) {
+        row.noteSoftDelete(at: now)
         let digest = SyncPayload.digest(row)
         if onlyIfChanged, digest == row.syncDigest { return }
         row.syncDirty = true
@@ -312,8 +221,28 @@ public final class SyncTracker {
 /// The sync engine's bookkeeping writes. Make them inside `SyncTracker.engineWrite`,
 /// so the tracker does not take them for edits.
 enum SyncMarks {
-    /// Stamps a new clock on a dirty, edited row: sealed, still dirty (SPEC 8.3).
-    /// Working out the clock is the seal rule's job (SPEC 7.3).
+    /// Stamps a new clock on a row edited since its last stamp: sealed, still
+    /// dirty (SPEC 7.3, 8.3). The edit time is when the tracker noticed the
+    /// edit, or the clock if it didn't record one. Returns the new clock, or
+    /// nil if the row needed no seal.
+    @discardableResult
+    static func seal(_ row: any SyncedRow, deviceID: String, nowMs: Int64) -> HLC? {
+        guard row.syncUnsealed else { return nil }
+        guard let hlc = HLC.seal(current: row.syncHLC, deviceID: deviceID, editMs: row.syncEditedAt.map(HLC.milliseconds) ?? nowMs) else { return nil }
+        seal(row, hlc: hlc.text)
+        return hlc
+    }
+
+    @discardableResult
+    static func seal(_ record: SyncDeletedRow, deviceID: String, nowMs: Int64) -> HLC? {
+        guard record.syncUnsealed else { return nil }
+        guard let hlc = HLC.seal(current: record.syncHLC, deviceID: deviceID, editMs: record.syncEditedAt.map(HLC.milliseconds) ?? nowMs) else { return nil }
+        record.syncHLC = hlc.text
+        record.syncUnsealed = false
+        return hlc
+    }
+
+    /// Stamps a given clock (tests, and the engine's own edits).
     static func seal(_ row: any SyncedRow, hlc: String) {
         row.syncHLC = hlc
         row.syncUnsealed = false

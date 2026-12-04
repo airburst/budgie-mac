@@ -174,7 +174,13 @@ Acceptance:
 - [unit] Each table encodes with the `BudgieExport` row shapes (SPEC 5.3), minus the pending reconciliation fields; bank text, import rules and account order are never in a payload.
 - [unit] Decoding checks every field against SPEC 5 and refuses a bad row by table and uuid (SPEC 8.7) instead of crashing; unknown fields are kept and ignored (SPEC 5.6).
 - [unit] Encoding a row and decoding it gives the same row, for every table, including deleted rows.
-Status: todo
+Status: done (`HLC.swift`, `SyncCodec.swift`, `HLCTests`, `SyncCodecTests`, 3 self-test checks). Notes for later stories:
+- `SyncTables` repeats `tables.json` (a test compares them field by field). A payload is `SyncFields` (typed `SyncValue`s); `SyncCodec.envelope` and `SyncCodec.fields` check every field and throw `SyncRowError` (`invalid_envelope` by table and id, naming the field; `missing_reference`). `SyncCodec.envelope` also applies SPEC 5.5 (the envelope's `deleted` decides `deletedAt` and `deleted`).
+- `SyncCodec.write` writes a payload over a row, references resolved through `SyncReferences` (an index by uuid per table; `register` rows inserted during a pull). It never touches pending reconciliation, bank text or the sync bookkeeping.
+- Accounts and categories gained `syncDeletedAt`, so a soft delete's `deletedAt` survives a round trip; the tracker sets it when you close an account or delete a category.
+- `Transaction.transferUUID` is a plain uuid, so a transfer link needs no second pass on the Mac; a category's parent still does when the parent comes later in the same pull (S-071).
+- A payload with `createdAt: null` keeps the row's own `createdAt` (the Mac always has one), so such a row doesn't round-trip exactly. No fixture has one.
+- `SyncMarks.seal` uses `syncEditedAt`, else the clock. `SyncFixtureStore` (in `SyncCodecTests.swift`) loads a fixture's rows as the harness describes, deleted rows of hard-deleted tables as `SyncDeletedRow`s; every fixture's `given` and `expect.rows` load and read back unchanged. S-071's fixture runner can start from it.
 
 ### S-070 Talk to the sync server
 As the user, BudgieMac connects to the sync server securely and keeps its device token in the Keychain.

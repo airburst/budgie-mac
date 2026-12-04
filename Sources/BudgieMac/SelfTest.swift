@@ -436,6 +436,13 @@ enum SelfTest {
             let stored = ((try? storeContext.fetch(FetchDescriptor<Payee>())) ?? []).first { $0.uuid == autosavedUUID }
             check("autosave marks an unsaved edit for sync", stored?.syncDirty == true && stored?.syncUnsealed == true,
                   context.hasChanges ? "autosave didn't save in a minute" : stored == nil ? "not in the store" : "saved but not marked")
+            // S-069: the row in the server's format reads back the same, and seals to a valid clock.
+            let sentPayload = SyncCodec.payload(of: autosaved)
+            let readBack = sentPayload.flatMap { try? SyncCodec.fields(table: "payees", publicId: "?", data: $0.jsonData) }
+            check("a row in the server's format reads back unchanged", readBack != nil && readBack == sentPayload && readBack?.publicId == autosavedUUID)
+            check("an import rule never has a payload", SyncCodec.payload(of: ImportRule(bankText: "X", isDeposit: false, payee: "X", category: nil)) == nil)
+            let sealed = HLC.seal(current: autosaved.syncHLC, deviceID: "3c9a1e52-7d4b-4f0e-9b6a-2e8d5c1f0a47", editMs: HLC.milliseconds(.now))
+            check("a changed row seals to a valid clock", sealed.map { HLC($0.text) == $0 } == true)
             context.delete(autosaved)
             try? context.save()
             check("deleting a row with sync on keeps its delete to send",

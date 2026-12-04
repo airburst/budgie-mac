@@ -39,6 +39,8 @@ public final class Account {
     public var syncUnsealed: Bool = false
     public var syncEditedAt: Date?
     public var syncDigest: String?
+    /// When it was soft deleted, as sent in `deletedAt` (SPEC 5.5). nil while live.
+    public var syncDeletedAt: Date?
     public var pendingReconcileBalance: Decimal?
     public var pendingReconcileDate: Date?
 
@@ -77,6 +79,8 @@ public final class Category {
     public var syncUnsealed: Bool = false
     public var syncEditedAt: Date?
     public var syncDigest: String?
+    /// When it was soft deleted, as sent in `deletedAt` (SPEC 5.5). nil while live.
+    public var syncDeletedAt: Date?
 
     /// Two levels: a parent has children, a child has no children of its own.
     public var parent: Category?
