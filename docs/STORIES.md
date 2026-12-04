@@ -355,7 +355,16 @@ Acceptance:
 - [unit] Restore or import while synced replaces this Mac's data and then sends it as ordinary changes with fresh clocks, so it wins on every device ("restore wins"); the confirmation says so.
 - [unit] A file that can't be synced (a row that fails to encode) is refused before anything changes, naming the row.
 - [self] Restore a backup in a synced /tmp store, sync, and a second /tmp store that Joins matches it.
-Status: todo
+Status: done. `SyncRestore.check` (kit) puts the file in a scratch store in
+memory and refuses it, by table and id, if any row can't be synced; nothing
+here changes. While synced, Restore… and Import Budgie Data… always ask
+("Restore Everywhere", "Replace Everywhere", `SyncRestore.warning`), check
+the file, sync first (so rows other devices added are replaced too), then
+`replaceAll` in one tracked save: the tracker stamps each re-inserted row
+above its old clock, so the file wins on every device. The backup's closed
+(soft-deleted) rows are sent too, as deleted. Alerts only, so no new
+snapshots (alert snapshots are blank, a known issue); 2 unit tests, 2
+self-test checks.
 
 ### S-080 Go live: BudgieMac starts, the phone joins
 As the user, my real budget syncs between BudgieMac and my phone.

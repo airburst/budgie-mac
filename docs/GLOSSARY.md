@@ -77,6 +77,8 @@ new term.
 | Turn Sync Back On                   | Carry on syncing after Stop Syncing, with no code                                 | Resume, Enable           |
 | Delete Cloud Data                   | Delete the cloud and its server backups; sync stops on every device               | Reset, Wipe, Erase       |
 | Set Up Again                        | After the cloud data was deleted: back to Start Sync or Join                      | Restart, Reconnect       |
+| Replace Everywhere                  | Import Budgie Data while synced: the file replaces the budget on every device     | Overwrite, Push          |
+| Restore Everywhere                  | Restore a backup while synced: it replaces the budget on every device             | Overwrite, Push          |
 
 ## Retired Budgie names
 

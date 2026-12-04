@@ -41,7 +41,7 @@ final class ImportFlow {
             let accounts = (try? context.fetchCount(FetchDescriptor<Account>())) ?? 0
             let transactions = (try? context.fetchCount(FetchDescriptor<Transaction>())) ?? 0
             let request = Pending(fileName: fileName, package: package, accounts: accounts, transactions: transactions)
-            if accounts == 0 && transactions == 0 {
+            if accounts == 0 && transactions == 0 && !model.syncIsOn {
                 replace(with: request, in: model)
             } else {
                 confirm(request, in: model)
@@ -55,12 +55,33 @@ final class ImportFlow {
 
     /// Asks before replacing, with Cancel as the default (UI/Confirm.swift).
     func confirm(_ request: Pending, in model: AppModel) {
+        if model.syncIsOn {
+            Confirm.destructive("Replace Your Budget on Every Device?",
+                                message: AppModel.syncedReplaceWarning,
+                                button: "Replace Everywhere") { self.replace(with: request, in: model) }
+            return
+        }
         Confirm.destructive("Replace All Data with This Budgie File?",
                             message: "Your \(Words.count(request.accounts, "account")) and \(Words.count(request.transactions, "transaction")) in BudgieMac will be replaced. This can't be undone. Export your data first if you want a copy.",
                             button: "Replace All Data") { self.replace(with: request, in: model) }
     }
 
     func replace(with request: Pending, in model: AppModel) {
+        if model.syncIsOn {
+            // S-079: check the file and sync first; then the replace is sent as ordinary changes.
+            Task {
+                if let problem = await model.prepareSyncedReplace(request.package) {
+                    failure = Failure(fileName: request.fileName, message: problem)
+                } else {
+                    replaceNow(with: request, in: model)
+                }
+            }
+        } else {
+            replaceNow(with: request, in: model)
+        }
+    }
+
+    private func replaceNow(with request: Pending, in model: AppModel) {
         do {
             let summary = try BudgieImport.replaceAll(in: model.container.mainContext, with: request.package)
             model.repairTransfers()

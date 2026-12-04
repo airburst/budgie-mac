@@ -289,6 +289,31 @@ extension AppModel {
     }
 }
 
+/// S-079: restoring a backup, or Import Budgie Data, while synced.
+extension AppModel {
+    /// Sync is set up and started on this Mac (stopped too: changes are still recorded).
+    var syncIsOn: Bool {
+        ![.off, .notStarted].contains(SyncStatus.read(in: container.mainContext).state)
+    }
+
+    static let syncedReplaceWarning = SyncRestore.warning
+
+    /// Before replacing everything while synced: the file must sync, and a
+    /// sync first brings in what other devices added, so that's replaced too.
+    /// Returns why not, or nil to go ahead. Offline, it goes ahead anyway.
+    func prepareSyncedReplace(_ package: BudgieImport.Package) async -> String? {
+        do {
+            try SyncRestore.check(package)
+        } catch {
+            return SyncRestore.message(for: error)
+        }
+        if let syncController {
+            await syncController.syncNow()
+        }
+        return nil
+    }
+}
+
 extension SyncDeviceCode: Identifiable {
     public var id: String { code }
 }

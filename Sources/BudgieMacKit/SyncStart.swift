@@ -154,24 +154,29 @@ public enum SyncStart {
     /// SPEC 8.7), and everything it refers to is sent too (SPEC 8.6). Throws
     /// `SyncStartError.invalidRow` naming the first row that fails.
     static func validate(in context: ModelContext) throws {
-        var sent: Set<String> = []
         let payloads = try dirtyPayloads(in: context)
+        do throws(SyncRowError) {
+            try check(payloads)
+        } catch {
+            throw SyncStartError.invalidRow(error)
+        }
+    }
+
+    /// Every payload encodes for its table, and every reference points at a row among them.
+    static func check(_ payloads: [SyncFields]) throws(SyncRowError) {
+        var sent: Set<String> = []
         for fields in payloads { sent.insert("\(fields.table)/\(fields.publicId.map(BudgieExport.id) ?? "")") }
         for fields in payloads {
             let id = fields.publicId.map(BudgieExport.id) ?? "?"
-            do throws(SyncRowError) {
-                guard let object = try? JSONSerialization.jsonObject(with: fields.jsonData) as? [String: Any] else {
-                    throw SyncRowError.invalidEnvelope(table: fields.table, publicId: id, reason: "payload is not a JSON object")
+            guard let object = try? JSONSerialization.jsonObject(with: fields.jsonData) as? [String: Any] else {
+                throw SyncRowError.invalidEnvelope(table: fields.table, publicId: id, reason: "payload is not a JSON object")
+            }
+            _ = try SyncCodec.fields(table: fields.table, publicId: id, object)
+            for field in SyncTables.table(fields.table)?.fields ?? [] {
+                guard let target = field.references, let ref = fields.uuid(field.name) else { continue }
+                if !sent.contains("\(target)/\(BudgieExport.id(ref))") {
+                    throw SyncRowError.missingReference(table: fields.table, publicId: id, field: field.name, target: target)
                 }
-                _ = try SyncCodec.fields(table: fields.table, publicId: id, object)
-                for field in SyncTables.table(fields.table)?.fields ?? [] {
-                    guard let target = field.references, let ref = fields.uuid(field.name) else { continue }
-                    if !sent.contains("\(target)/\(BudgieExport.id(ref))") {
-                        throw SyncRowError.missingReference(table: fields.table, publicId: id, field: field.name, target: target)
-                    }
-                }
-            } catch {
-                throw SyncStartError.invalidRow(error)
             }
         }
     }

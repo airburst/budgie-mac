@@ -614,6 +614,23 @@ enum SelfTest {
                       paused.state == .stopped && paused.pendingCount == 1 && payeesWhileStopped == 1
                       && resumed.state == .synced && startServer.count("payees") == 2,
                       "\(paused.state) \(paused.pendingCount), \(payeesWhileStopped), then \(resumed.state)")
+                // S-079: restore a backup while synced; the store that Joins below must match it.
+                let backupPackage = try? BudgieImport.read(BudgieExport.data(from: startContext))
+                startContext.insert(Payee(name: "Self-test Aldi"))
+                try? startContext.save()
+                _ = await controller.syncNow()
+                var restoredSynced = false
+                if let backupPackage, (try? SyncRestore.check(backupPackage)) != nil,
+                   (try? BudgieImport.replaceAll(in: startContext, with: backupPackage)) != nil {
+                    restoredSynced = await controller.syncNow().state == .synced
+                }
+                func payeeNames(_ context: ModelContext) -> [String] {
+                    ((try? context.fetch(FetchDescriptor<Payee>())) ?? []).map(\.name).sorted()
+                }
+                let restoredPayees = payeeNames(startContext)
+                check("restoring a backup while synced sends it as changes",
+                      restoredSynced && !restoredPayees.contains("Self-test Aldi") && restoredPayees.count == 2
+                      && startServer.liveCount("payees") == 2, "\(restoredPayees), \(startServer.liveCount("payees")) live on the server")
                 // S-075: a second store in /tmp with its own budget joins that cloud.
                 let joinPath = "/tmp/BudgieMac-self-join.store"
                 for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }
@@ -633,10 +650,12 @@ enum SelfTest {
                     let joinEngine = SyncEngine(context: joinContext, tracker: joinTracker, transport: startServer.transport(joinDevice))
                     let joined = (try? await joinEngine.join()) != nil
                     _ = try? await joinEngine.sync()
-                    let names = ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).map(\.name)
+                    // Visible accounts: the restore above also sent the backup's closed (soft-deleted) one.
+                    let names = ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).filter { !$0.softDeleted }.map(\.name)
                     check("Join replaces this Mac's budget with the cloud's, and sends none of the old one",
-                          joined && names == ["Self-test Current"] && startServer.count("accounts") == 1 && startServer.count("transactions") == 1,
+                          joined && names == ["Self-test Current"] && startServer.liveCount("accounts") == 1 && startServer.count("transactions") == 1,
                           "\(names)")
+                    check("a store that Joins after a restore matches it", payeeNames(joinContext) == restoredPayees, "\(payeeNames(joinContext))")
                     // S-077: removing another device asks first and revokes only it; removing this Mac signs it out.
                     try? model.syncKeychain.save(DeviceToken("self-test-token"))
                     var revoked: [String] = []
@@ -657,7 +676,7 @@ enum SelfTest {
                     check("removing this Mac signs it out and keeps its budget",
                           me == true && revoked.last == joinDevice && after?.deviceID == nil && after?.enabled == false
                           && (try? model.syncKeychain.load()) == .some(nil)
-                          && ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).count == 1)
+                          && ((try? joinContext.fetch(FetchDescriptor<Account>())) ?? []).filter { !$0.softDeleted }.count == 1)
                 }
                 for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }
             }
@@ -726,4 +745,5 @@ private final class SelfTestSyncServer {
     }
 
     func count(_ table: String) -> Int { rows.values.filter { $0.envelope.tbl == table }.count }
+    func liveCount(_ table: String) -> Int { rows.values.filter { $0.envelope.tbl == table && !$0.envelope.deleted }.count }
 }

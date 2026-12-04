@@ -70,15 +70,37 @@ extension AppModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Restore the Backup from \(backup.date.formatted(date: .abbreviated, time: .shortened))?"
-        alert.informativeText = "All data in BudgieMac is replaced with this backup. BudgieMac backs up what you have now first, so you can go back."
+        alert.informativeText = syncIsOn
+            ? Self.syncedReplaceWarning + " BudgieMac backs up what you have now first."
+            : "All data in BudgieMac is replaced with this backup. BudgieMac backs up what you have now first, so you can go back."
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\r"
-        let restore = alert.addButton(withTitle: "Restore")
+        let restore = alert.addButton(withTitle: syncIsOn ? "Restore Everywhere" : "Restore")
         restore.hasDestructiveAction = true
         restore.keyEquivalent = ""
         alert.beginSheetModal(for: window) { response in
             guard response == .alertSecondButtonReturn else { return }
-            _ = try? self.restoreNow(backup.url)
+            guard self.syncIsOn else {
+                _ = try? self.restoreNow(backup.url)
+                return
+            }
+            // S-079: check the backup and sync first; then the restore is sent as ordinary changes.
+            Task {
+                let problem: String?
+                if let package = try? BudgieImport.read(Data(contentsOf: backup.url)) {
+                    problem = await self.prepareSyncedReplace(package)
+                } else {
+                    problem = "BudgieMac couldn't read this backup. Nothing has been changed."
+                }
+                if let problem {
+                    let failed = NSAlert()
+                    failed.messageText = "Unable to Restore the Backup"
+                    failed.informativeText = problem
+                    failed.beginSheetModal(for: window) { _ in }
+                } else {
+                    _ = try? self.restoreNow(backup.url)
+                }
+            }
         }
     }
 
