@@ -127,7 +127,17 @@ Acceptance:
 - [unit] Undo and Redo of an edit, add and delete are caught like any other change.
 - [unit] Changes written by the sync engine itself can be told apart, so applying a pull does not mark rows as changed.
 - The spike ends with a short note in this story naming the way chosen and why, and the delete calls (about 33) it was checked against.
-Status: todo
+Status: done (`SyncChangeTrackingSpikeTests`, 10 checks on a store in /tmp). **Chosen: a save hook** on the app's main context, `ModelContext.willSave`:
+- At `willSave`, `insertedModelsArray`, `changedModelsArray` and `deletedModelsArray` give every row with its uuid. Cascaded deletes are already in the deleted list (deleting an account lists its transactions, reconciliation and schedule; no `processPendingChanges` needed), and deleted rows are still readable, so the full last payload is built there.
+- Writes made in `willSave` go into the same save with no second save: S-067 can set the sync fields on changed rows and insert deleted-row records right there.
+- A `nullify` rule shows up as an edit (deleting a category lists the transactions that pointed at it). Inverse bookkeeping does not (deleting an account doesn't list its category as changed).
+- The sync engine writes through its own `ModelContext`; the hook observes only the main context, so applied rows are never marked as local changes.
+- Undo of a delete re-inserts the same uuid (`TransactionDeletion.restore`): the engine must treat an insert whose uuid has a deleted-row record as an undelete, with a new clock.
+- Autosave can't run in a test process. Nothing is lost either way (an unsaved change is reported by the next save), but S-067's self-test must check that the app's autosave fires `willSave`.
+
+**Not chosen: SwiftData history.** It reports inserts, deletes (cascades included) and an author, but a delete carries no uuid or field values unless every attribute is marked `preserveValueOnDeletion` (a schema change on all 10 models), so it can't build the payload SPEC 5.5 needs. It also reports inverse-relationship changes as edits (deleting an account "updates" its category), which would send rows that didn't change, and it needs its own retention.
+
+**Found on the way:** `Payee.category`, `ScheduledTransaction.category` and `.transferToAccount`, and `EnvelopeCategory.category` have no inverse, so hard-deleting the category or account they point at leaves a dangling reference that traps when read ("model instance was invalidated"). Today only Undo Add Category hard-deletes a category. Sync must never hard-delete an account or category: apply keeps them soft deleted, as the app does. The delete calls checked: transactions (`TransactionDeletion`, with the other half of a transfer via `expand`, and Undo of a QIF import), payees (delete, merge, and `PayeeDraft`), schedules (delete, and `Scheduling.advance` when a schedule ends), envelope categories (`Envelopes.setCategories`, and `Envelopes.delete`, which deletes the links but only makes the envelope inactive), budget transfers (Undo Move Money), Undo of Add Account and Add Category, Import Budgie Data (every row of every model), and import rules (Mac-only, never synced).
 
 ### S-067 Sync fields on the models
 As the user, my existing data keeps loading after the update, and every change I make from now on is remembered until it has been synced.
