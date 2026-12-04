@@ -43,6 +43,8 @@ new term.
 | Device                | A Mac, phone or browser that syncs; this one is "This Mac"                                          | client, computer, installation                            |
 | Invite code           | The code you're given to connect your first device                                                  | token, password, key                                      |
 | Device code           | A short-lived code another syncing device shows, to connect one more device                         | pairing code, PIN                                         |
+| Server backup         | The copy of your budget the sync server makes each night and keeps for 30 days ("Last Server Backup") | snapshot                                                  |
+| Sync status           | Up to date, Changes waiting to upload, Offline, Error; in the window: Synced, Waiting 3, Offline, Sync Error | sync state                                                |
 | Cloud                 | The copy of your budget on the sync server ("The cloud is empty")                                    | server data, remote, backup                               |
 | Item                  | One account, transaction, category or other row, as sync counts them ("500 of 1,545 items sent")     | row, record, object                                       |
 
@@ -67,6 +69,7 @@ new term.
 | Start Sync                          | Upload this Mac's budget to an empty cloud, for other devices to join              | Upload, Push, Initialise |
 | Continue Upload                     | Carry on a first upload that stopped before it finished                            | Resume, Retry            |
 | Join                                | Replace this Mac's budget with the cloud's, so it syncs with your other devices    | Download, Restore, Pull  |
+| Sync Now                            | Send this Mac's changes and get other devices' at once (File > Sync Now, ⌃⌘S)       | Refresh, Sync, Update    |
 
 ## Retired Budgie names
 

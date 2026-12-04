@@ -11,7 +11,13 @@ struct ContentView: View {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
-            detail
+            VStack(spacing: 0) {
+                // S-076: a sync notice, above whichever page is open.
+                if let notice = model.syncNotice {
+                    SyncNoticeBanner(text: notice) { model.syncNotice = nil }
+                }
+                detail
+            }
         }
         .sheet(item: Bindable(model).accountSheet) { mode in
             // No .noInitialFocus(): this sheet opens with focus in Name (S-004).
@@ -27,12 +33,18 @@ struct ContentView: View {
             NavigationStack { QifReviewSheet(review: review) }
         }
         .modifier(ImportFlowModifier())
+        .toolbar {
+            ToolbarItem(placement: .status) { SyncStatusItem() }
+        }
         .task {
             SeedData.insertIfRequested(into: model)
             // S-015: a first launch with no data gets Budgie's default categories.
             if DefaultCategories.seedIfEmpty(model.container.mainContext) > 0 { try? model.container.mainContext.save() }
             // Transfers known only by their category get their other side.
             model.repairTransfers()
+            // S-076: sync first (waiting at most 3 s), so auto-post sees what other devices posted.
+            model.openSettingsAction = openSettings
+            await model.startSyncing()
             // S-033: auto-post scheduled transactions that are due.
             model.autoPostScheduled()
             // S-052: the chosen appearance and start page.

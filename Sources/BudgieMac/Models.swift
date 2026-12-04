@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftData
+import SwiftUI
 import BudgieMacKit
 
 // SwiftUI and ObjectiveC have their own `Transaction` and `Category`; in this
@@ -95,6 +96,20 @@ final class AppModel {
     var syncCheckingCloud = false
     /// Why the last Start, upload or check stopped, in the app's words.
     var syncProblem: String?
+    /// S-076: how sync stands, for Settings > Sync and the window's status item.
+    var syncStatus = SyncStatusView(state: .off)
+    /// Sync Now is running.
+    var syncing = false
+    /// A sync notice (clock ahead, update needed, disconnected, daily limit), until closed.
+    var syncNotice: String?
+    @ObservationIgnored var syncNotices = SyncNotices()
+    /// When the server last backed up this budget; `serverBackupKnown` once asked.
+    var serverBackupAt: Date?
+    var serverBackupKnown = false
+    @ObservationIgnored var syncController: SyncController?
+    @ObservationIgnored var syncScheduler: SyncScheduler?
+    /// Opens Settings, for menu commands (they can't read the environment).
+    @ObservationIgnored var openSettingsAction: OpenSettingsAction?
 
     init(container: ModelContainer) {
         self.container = container

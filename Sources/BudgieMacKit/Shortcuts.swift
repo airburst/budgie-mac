@@ -43,6 +43,7 @@ public enum Shortcuts {
         KeyShortcut("i", [.command, .shift], "Import Budgie Data…"),
         KeyShortcut("e", [.command, .shift], "Export Budgie Data…"),
         KeyShortcut("i", [.command, .option], "Import QIF…"),
+        KeyShortcut("s", [.command, .control], "Sync Now"),
         KeyShortcut("1", .command, "All Accounts"),
         KeyShortcut("2", .command, "Scheduled"),
         KeyShortcut("3", .command, "Budget"),

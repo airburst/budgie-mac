@@ -359,15 +359,40 @@ enum Snapshot {
             model.syncRun = nil
             model.syncCloudHasData = false
         }
-        // Started: on, with the last sync time.
+        // Started (S-076): up to date, then an error with a late server backup.
+        let synced = Date.now.addingTimeInterval(-120)
         state.cursor = "1795343400000|accounts/x"
-        state.lastSyncedAt = Date(timeIntervalSince1970: 1_795_343_400)
+        state.lastSyncedAt = synced
         try? context.save()
+        model.serverBackupKnown = true
         for mode in ["light", "dark"] {
             NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+            model.syncStatus = SyncStatusView(state: .synced, lastSyncedAt: synced)
+            model.serverBackupAt = Date.now.addingTimeInterval(-8 * 3600)
             try? await Task.sleep(for: .seconds(0.8))
             capture(to: "\(dir)/settings-sync-on-\(mode).png", window: settings())
+            model.syncStatus = SyncStatusView(state: .error, pendingCount: 3, lastSyncedAt: synced.addingTimeInterval(-3 * 86400),
+                                              lastError: "server 500 internal", errorCode: "internal")
+            model.serverBackupAt = Date.now.addingTimeInterval(-3 * 86400)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/settings-sync-error-\(mode).png", window: settings())
         }
+        // The window's status item, and a notice.
+        settings()?.close()
+        for mode in ["light", "dark"] {
+            NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
+            model.syncStatus = SyncStatusView(state: .pending, pendingCount: 3, lastSyncedAt: synced)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/sync-status-waiting-\(mode).png", window: main)
+            model.syncStatus = SyncStatusView(state: .disconnected, lastSyncedAt: synced)
+            model.syncNotice = SyncStatus.notice(.disconnected, retryAt: nil)
+            try? await Task.sleep(for: .seconds(0.8))
+            capture(to: "\(dir)/sync-notice-\(mode).png", window: main)
+            model.syncNotice = nil
+        }
+        model.syncStatus = SyncStatusView(state: .off)
+        model.serverBackupKnown = false
+        model.serverBackupAt = nil
         model.syncCloudHasData = nil
         context.delete(state)
         try? context.save()

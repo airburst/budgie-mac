@@ -592,6 +592,16 @@ enum SelfTest {
                 let again = (try? await SyncStart.start(in: startContext, tracker: startTracker, engine: startEngine,
                                                         transport: startServer.transport(startDevice), hasData: false)) == nil
                 check("Start runs once", again && startServer.count("accounts") == 1)
+                // S-076: Sync Now with a change waiting sends it, and the status becomes Up to date.
+                let controller = SyncController(context: startContext, tracker: startTracker) { startEngine }
+                startContext.insert(Payee(name: "Self-test Coop"))
+                try? startContext.save()
+                let waiting = controller.status
+                let synced = await controller.syncNow()
+                check("Sync Now sends a change waiting, and the status becomes Up to date",
+                      waiting.state == .pending && waiting.pendingCount == 1 && synced.state == .synced && synced.pendingCount == 0
+                      && startServer.count("payees") == 1 && synced.indicator?.label == "Synced",
+                      "\(waiting.state) \(waiting.pendingCount), then \(synced.state)")
                 // S-075: a second store in /tmp with its own budget joins that cloud.
                 let joinPath = "/tmp/BudgieMac-self-join.store"
                 for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: joinPath + suffix) }

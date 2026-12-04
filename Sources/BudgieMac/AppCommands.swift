@@ -36,6 +36,14 @@ struct AppCommands: Commands {
             Divider()
             Button("Import QIF…") { model.chooseQifFile() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+            // S-076: Sync Now once sync has started; Turn On Sync… until it is set up.
+            Divider()
+            if model.syncServerAddress != nil, model.syncStatus.state == .off {
+                Button("Turn On Sync…") { model.openSyncSettings(turnOn: true) }
+            }
+            Button("Sync Now") { model.syncNow() }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(model.syncing || [.off, .notStarted].contains(model.syncStatus.state))
         }
 
         CommandGroup(after: .textEditing) {

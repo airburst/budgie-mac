@@ -62,16 +62,27 @@ struct SyncSettings: View {
 
     @ViewBuilder
     private func connected(_ state: SyncState) -> some View {
+        let started = state.cursor != nil && state.cursor != "0" && model.syncRun == nil
         let status = model.syncRun?.operation == .join ? "Joining"
-            : model.syncRun != nil || state.cursor == "0" ? "Uploading" : state.cursor == nil ? "Connected" : "On"
+            : model.syncRun != nil || state.cursor == "0" ? "Uploading" : state.cursor == nil ? "Connected"
+            : model.syncing ? "Syncing…" : model.syncStatus.state.label
         Section {
             LabeledContent("Status", value: status)
             LabeledContent("This Mac", value: state.deviceName ?? "Mac")
             if let host = state.serverURL.flatMap({ URL(string: $0)?.host() }) {
                 LabeledContent("Server", value: host)
             }
-            if let synced = state.lastSyncedAt, model.syncRun == nil {
-                LabeledContent("Last Synced", value: synced.formatted(date: .abbreviated, time: .shortened))
+            if started { startedRows(state) }
+        }
+        if started {
+            Section {
+                LabeledContent("Send your changes and get other devices' now.") {
+                    Button(model.syncing ? "Syncing…" : "Sync Now") { model.syncNow() }
+                        .disabled(model.syncing)
+                }
+            } footer: {
+                Text("BudgieMac syncs by itself when it opens, a few seconds after you make a change, and every 5 minutes.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         if let run = model.syncRun {
@@ -86,6 +97,48 @@ struct SyncSettings: View {
                 }
             } footer: { problem }
         }
+    }
+
+    /// S-076: once started: last sync, changes waiting, last error, and the server's backup.
+    @ViewBuilder
+    private func startedRows(_ state: SyncState) -> some View {
+        let status = model.syncStatus
+        LabeledContent("Last Synced", value: status.lastSyncedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
+        LabeledContent("Changes Waiting", value: status.pendingCount.formatted())
+        if status.lastError != nil {
+            LabeledContent("Last Error") {
+                Text(SyncStatus.notice(status.state, retryAt: status.retryAt) ?? SyncSettings.errorText(status))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        LabeledContent("Last Server Backup", value: SyncSettings.backupText(model.serverBackupAt, known: model.serverBackupKnown))
+            .task(id: state.cursor) { await model.checkServerBackup() }
+        if SyncSettings.backupIsLate(model.serverBackupAt, known: model.serverBackupKnown) {
+            Label("That's more than 2 days ago, so the nightly server backup may be failing.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func errorText(_ status: SyncStatusView) -> String {
+        switch status.state {
+        case .offline: "BudgieMac couldn't reach the sync server. It tries again by itself."
+        case .cloudDataDeleted: "The cloud data was deleted, so this Mac has stopped syncing."
+        default: "Sync failed (\(status.errorCode ?? "unknown")). BudgieMac tries again by itself."
+        }
+    }
+
+    static func backupText(_ date: Date?, known: Bool) -> String {
+        guard known else { return "Checking…" }
+        guard let date else { return "None yet. The server makes one each night." }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    static func backupIsLate(_ date: Date?, known: Bool, now: Date = .now) -> Bool {
+        guard known, let date else { return false }
+        return now.timeIntervalSince(date) > 2 * 24 * 3600
     }
 
     /// After Connect: Start Sync when the cloud is empty (S-074); Join is S-075.
@@ -312,6 +365,7 @@ extension AppModel {
             syncCloudHasData = enrolment.hasData
             syncProblem = nil
             syncSetup = nil
+            refreshSyncStatus()
         } catch {
             flow.problem = SyncSetup.message(for: error)
         }
@@ -369,6 +423,7 @@ extension AppModel {
             let uploading = SyncState.current(in: container.mainContext)?.cursor != nil
             syncProblem = SyncStart.message(for: error, uploading: uploading)
         }
+        showSyncStatus(SyncStatus.read(in: container.mainContext))
     }
 
     /// Join…: asks first, on the Settings window.
@@ -396,6 +451,7 @@ extension AppModel {
         }
         run.progress = nil
         _ = try? await engine.sync()
+        showSyncStatus(SyncStatus.read(in: container.mainContext))
     }
 
     /// Continue Upload: carries on a first upload that stopped.
@@ -410,5 +466,6 @@ extension AppModel {
         } catch {
             syncProblem = SyncStart.message(for: error, uploading: true)
         }
+        showSyncStatus(SyncStatus.read(in: container.mainContext))
     }
 }

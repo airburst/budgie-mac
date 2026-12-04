@@ -39,7 +39,17 @@ public final class SyncState {
     /// nil until Start or Join sets "0" (SPEC 11.1).
     public var cursor: String?
     public var lastSyncedAt: Date?
+    /// What went wrong last, as English for the log; the app picks its own words by `errorState`.
     public var lastError: String?
+    /// S-076: the last sync's failure: a `SyncStatusState` raw value, nil after a sync that worked.
+    public var errorState: String?
+    /// The contract's error code (`revoked`, `daily_limit`...) or the engine's.
+    public var errorCode: String?
+    public var errorAt: Date?
+    /// The server asked to wait until then (429, 503): no sync before.
+    public var retryAt: Date?
+    /// For "update needed": the format the server asked for.
+    public var requiredFormat: Int?
     public var consentAt: Date?
     public var consentAppVersion: String?
     public var createdAt: Date = Date.now
@@ -127,6 +137,9 @@ enum SyncPayload {
 public final class SyncTracker {
     private let now: () -> Date
     private var paused = false
+    /// S-076: called after a save in which the tracker marked a change, so a sync follows.
+    public var onChange: (() -> Void)?
+    private var marked = false
     nonisolated(unsafe) private var token: NSObjectProtocol?
 
     public init(context: ModelContext, now: @escaping () -> Date = { .now }) {
@@ -165,6 +178,13 @@ public final class SyncTracker {
     /// Runs inside `willSave`: what it writes goes into the same save.
     func record(in context: ModelContext) {
         guard !paused, SyncState.current(in: context)?.enabled == true else { return }
+        marked = false
+        defer {
+            if marked, let onChange {
+                // After the save: a sync started now would see it.
+                DispatchQueue.main.async { MainActor.assumeIsolated { onChange() } }
+            }
+        }
         let now = now()
         let inserted = context.insertedModelsArray.compactMap { $0 as? any SyncedRow }
         let deleted = context.deletedModelsArray.compactMap { $0 as? any SyncedRow }
@@ -180,6 +200,7 @@ public final class SyncTracker {
         for row in deleted where !insertedIDs.contains(row.persistentModelID) {
             let key = "\(type(of: row).syncTable)/\(row.uuid)"
             let payload = SyncPayload.data(row, deletedAt: now)
+            marked = true
             if let record = records[key] {
                 record.syncHLC = max(record.syncHLC ?? "", row.syncHLC ?? "").nilIfEmpty
                 record.syncDirty = true
@@ -217,6 +238,7 @@ public final class SyncTracker {
         row.syncUnsealed = true
         row.syncEditedAt = now
         row.syncDigest = digest
+        marked = true
     }
 }
 

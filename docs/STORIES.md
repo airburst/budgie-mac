@@ -304,7 +304,13 @@ Acceptance:
 UX:
 - Flow: File > Sync Now (⌃⌘S, or the next free shortcut) or the Sync Now button in Settings > Sync
 - Words: "Sync Now", "Up to date", "Changes waiting to upload", "Offline"
-Status: todo
+Status: done
+Notes:
+- Kit: `SyncStatus` (states, labels, classify, notices), `SyncNotices`, `SyncController` (one sync at a time, records the outcome, honours stops and server waits) and `SyncScheduler` (launch with a 3 s wait, app active, 5 s after an edit, every 5 minutes, the web app's backoff). `SyncTracker.onChange` tells the scheduler about edits.
+- Unlike the web app, a stop (update needed, disconnected, cloud data deleted) doesn't turn `enabled` off: the Mac only tracks edits while it's on, and edits made while stopped must still be sent. The stop is `SyncState.errorState`.
+- Update needed lifts once `SyncContract.formatVersion` reaches the format the server asked for (or any newer one when it didn't say).
+- File > Sync Now (⌃⌘S; account shortcuts never use ⌃⌘) and File > Turn On Sync… while sync is off.
+- Test and snapshot runs don't sync by themselves.
 
 ### S-077 Devices and Add a Device
 As the user, I see which devices sync, remove one, and get a code to connect my phone.
