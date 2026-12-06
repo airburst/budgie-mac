@@ -6,7 +6,7 @@
 # Usage: ./build.sh            release build, install
 #        ./build.sh --debug    debug build, install
 #        ./build.sh --open     install, then quit the running copy and open the new one
-#        ./build.sh --allow-adhoc   sign ad hoc even though sync is on (see below)
+#        ./build.sh --allow-adhoc   sign ad hoc: make no signing identity, even when sync is on
 set -euo pipefail
 # The SwiftUI and SwiftData macro plugins ship with Xcode, not the Command Line Tools.
 if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == */CommandLineTools && -d /Applications/Xcode.app ]]; then
@@ -23,15 +23,25 @@ for (( i = 1; i <= $#args; i++ )); do
   [[ "${args[i]}" == --out ]] && out="${args[i+1]:?--out needs a folder}"
 done
 
-# Sign with your Apple Development certificate when you have one (Xcode >
-# Settings > Accounts), else with "BudgieMac Local Signing"
-# (tools/make-signing-identity.sh), else ad hoc.
+# Sign with SIGN_IDENTITY when set (- for ad hoc), else your Apple Development
+# certificate (Xcode > Settings > Accounts), else "BudgieMac Local Signing",
+# which tools/make-signing-identity.sh makes the first time it's needed.
 identity="${SIGN_IDENTITY:-}"
 if [[ -z "$identity" ]]; then
   identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -o '"Apple Development: [^"]*"' | tr -d '"' || true)
 fi
 if [[ -z "$identity" ]] && security find-identity -p codesigning 2>/dev/null | grep -q '"BudgieMac Local Signing"'; then
   identity="BudgieMac Local Signing"
+fi
+# None yet: make one, so every build has the same signature and the Keychain
+# keeps handing the sync token to the new build. --allow-adhoc skips this.
+if [[ -z "$identity" && " $* " != *" --allow-adhoc "* ]]; then
+  echo "No signing identity yet: making \"BudgieMac Local Signing\" in your login keychain (once)."
+  if "$here/tools/make-signing-identity.sh" && security find-identity -p codesigning 2>/dev/null | grep -q '"BudgieMac Local Signing"'; then
+    identity="BudgieMac Local Signing"
+  else
+    echo "Couldn't make a signing identity; signing ad hoc."
+  fi
 fi
 [[ -n "$identity" ]] || identity=-
 # S-070: once sync is on, the device token is in the Keychain, which only

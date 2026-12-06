@@ -21,6 +21,12 @@ const plistPath = join(root, "Info.plist.in");
 // Info.plist as BudgieSyncServer). Without it the app says sync isn't available,
 // and every Mac that updates would stop syncing. SYNC_SERVER_URL overrides it.
 const syncServer = process.env.SYNC_SERVER_URL || "https://budgie-sync.mark-fairhurst.workers.dev";
+// Releases are always signed with "BudgieMac Local Signing": an installed copy's
+// Keychain item names that certificate, so another signature (an Apple
+// Development certificate, say) would make every updated Mac ask for its
+// password. Back the identity up (Keychain Access > export .p12): lose it and
+// the next release can't match.
+const signIdentity = "BudgieMac Local Signing";
 const changelogPath = join(root, "CHANGELOG.md");
 const versionPattern = /(<key>CFBundleShortVersionString<\/key><string>)([^<]+)(<\/string>)/;
 
@@ -48,6 +54,8 @@ await $`git fetch --quiet --tags origin main`;
 const [head, remote] = await Promise.all([$`git rev-parse HEAD`.text(), $`git rev-parse origin/main`.text()]);
 if (head.trim() !== remote.trim()) fail("main is not level with origin/main. Pull or push first.");
 if ((await $`gh auth status`.nothrow().quiet()).exitCode !== 0) fail("gh is not signed in. Run: gh auth login");
+if (!(await $`security find-identity -p codesigning`.nothrow().text()).includes(`"${signIdentity}"`))
+  fail(`"${signIdentity}" isn't in your keychain. Restore it from its .p12 backup; making a new one would change every user's signature.`);
 
 // 2. Pick the version.
 const plist = readFileSync(plistPath, "utf8");
@@ -122,7 +130,7 @@ try {
   mkdirSync(stage, { recursive: true });
   // The build number is the commit count, counting the release commit about to be made.
   const count = Number((await $`git rev-list --count HEAD`.text()).trim()) + (changed ? 1 : 0);
-  await $`./build.sh --out ${stage}`.env({ ...process.env, BUILD_NUMBER: String(count), SYNC_SERVER_URL: syncServer });
+  await $`./build.sh --out ${stage}`.env({ ...process.env, BUILD_NUMBER: String(count), SYNC_SERVER_URL: syncServer, SIGN_IDENTITY: signIdentity });
   const app = join(stage, "BudgieMac.app");
   const info = join(app, "Contents/Info.plist");
   const built = (await $`/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ${info}`.text()).trim();

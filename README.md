@@ -112,24 +112,46 @@ Runs with `APP_STORE` in `/tmp` save nothing, and only check at launch when
 they pretend like this. The relaunch after installing keeps the same store. To try installing, run a
 copy from a scratch folder so your real copy isn't replaced.
 
+## First launch of a downloaded copy
+
+BudgieMac isn't signed with an Apple Developer ID or notarised, so macOS stops
+a copy downloaded from a release the first time, saying it's "damaged" or
+can't be checked. Either:
+
+- open **System Settings > Privacy & Security**, scroll to the message about
+  BudgieMac and click **Open Anyway**, or
+- run `xattr -d com.apple.quarantine ~/Applications/BudgieMac.app` (use the
+  folder you put it in).
+
+You do this once. Updates are downloaded by the app itself, so they aren't
+quarantined. You don't need a certificate or any Keychain setup to use sync:
+see below.
+
 ## Signing
 
-`build.sh` signs with your Apple Development certificate if there is one in the
-keychain (or `SIGN_IDENTITY=...`), and ad hoc otherwise. Either is fine for
-running the app on the Mac that built it.
+Releases are signed with "BudgieMac Local Signing", a self-signed certificate
+that lives only in the maintainer's login keychain. The sync token's Keychain
+item may be read only by an app signed with that certificate (its signature
+names the certificate by fingerprint, so your Mac doesn't need to trust or
+hold it). Every release is signed the same way, so updates read the token
+without asking.
 
-## Issues with downloaded builds
+`tools/release.ts` always signs with that identity and refuses to run without
+it. **Keep a backup:** in Keychain Access, find "BudgieMac Local Signing"
+under My Certificates, export it as a `.p12` with a strong password and keep
+it in a password manager. Restore it with
+`security import BudgieMac.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign`.
+Without it the next release has a different signature, and every Mac with
+sync on asks for its password once (choose **Always Allow**) or has to sign
+in to sync again.
 
-The app is not signed with a Developer ID or notarised. A copy downloaded from
-a release may show:
-
-> "BudgieMac.app is damaged and can’t be opened. You should move it to the Bin"
-
-If you see this, either allow it in System Settings > Privacy & Security, or run:
-
-```bash
-xattr -d com.apple.quarantine /Applications/BudgieMac.app
-```
+`build.sh` signs with `SIGN_IDENTITY` when set, else your Apple Development
+certificate (Xcode > Settings > Accounts), else "BudgieMac Local Signing". If
+you have none of these it makes a "BudgieMac Local Signing" of your own the
+first time (`tools/make-signing-identity.sh`). `--allow-adhoc` signs ad hoc
+instead. Your own identity has a different fingerprint from the releases', so
+switching between your builds and a downloaded release asks for the Keychain
+password once.
 
 ## Docs
 
