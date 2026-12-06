@@ -1,5 +1,14 @@
 # BudgieMac changelog
 
+## 1.3.0
+
+- Sync your budget with Budgie on your phone: Turn On Sync… in Settings > Sync, then Start Sync to upload this Mac's budget, or Join to take the cloud's (S-073 to S-075)
+- BudgieMac syncs by itself, with File > Sync Now (⌃⌘S) and the sync status in Settings > Sync (S-076)
+- Add a Device… gives a code for your phone; see your devices and remove one (S-077)
+- Stop Syncing, Sign Out and Delete Cloud Data (S-078)
+- Restore a backup or Import Budgie Data while synced: the other devices get it too (S-079)
+- Export Budgie Data writes amounts exactly (-81.02, not -81.02000000000001)
+
 ## 1.2.4
 
 - Reconcile shows the right last balance after reconciling twice on one statement date

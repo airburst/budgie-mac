@@ -17,6 +17,10 @@ const levels: Level[] = ["patch", "minor", "major"];
 const root = join(import.meta.dir, "..");
 $.cwd(root);
 const plistPath = join(root, "Info.plist.in");
+// S-080: a release syncs with the production server (build.sh writes it into
+// Info.plist as BudgieSyncServer). Without it the app says sync isn't available,
+// and every Mac that updates would stop syncing. SYNC_SERVER_URL overrides it.
+const syncServer = process.env.SYNC_SERVER_URL || "https://budgie-sync.mark-fairhurst.workers.dev";
 const changelogPath = join(root, "CHANGELOG.md");
 const versionPattern = /(<key>CFBundleShortVersionString<\/key><string>)([^<]+)(<\/string>)/;
 
@@ -118,10 +122,13 @@ try {
   mkdirSync(stage, { recursive: true });
   // The build number is the commit count, counting the release commit about to be made.
   const count = Number((await $`git rev-list --count HEAD`.text()).trim()) + (changed ? 1 : 0);
-  await $`./build.sh --out ${stage}`.env({ ...process.env, BUILD_NUMBER: String(count) });
+  await $`./build.sh --out ${stage}`.env({ ...process.env, BUILD_NUMBER: String(count), SYNC_SERVER_URL: syncServer });
   const app = join(stage, "BudgieMac.app");
-  const built = (await $`/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ${join(app, "Contents/Info.plist")}`.text()).trim();
+  const info = join(app, "Contents/Info.plist");
+  const built = (await $`/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ${info}`.text()).trim();
   if (built !== next) fail(`The built app says ${built}, not ${next}.`);
+  const server = (await $`/usr/libexec/PlistBuddy -c "Print :BudgieSyncServer" ${info}`.nothrow().text()).trim();
+  if (server !== syncServer) fail(`The built app syncs with "${server}", not ${syncServer}.`);
 
   step("Self-test on the built app");
   await $`tools/selftest.sh ${app}`.quiet();
