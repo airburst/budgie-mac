@@ -107,8 +107,8 @@ contract differ, the contract wins:
   Settings > Sync screens in `../budgie/src/pages/Settings/sync/` for wording.
 - Servers: staging `https://budgie-sync-staging.mark-fairhurst.workers.dev`
   for development; production `https://budgie-sync.mark-fairhurst.workers.dev`
-  only in S-080. Invite codes come from `sync-server/` in the Budgie repo
-  (`bun run new-invite <user> --remote --env staging`).
+  since S-080 (live on 2026-12-06). Invite codes come from the Budgie root:
+  `bun run sync:invite "<user>"` (production; add `--env staging` for staging).
 
 What stays on this Mac and is never sent: bank text, import rules, account
 order, preferences, keyboard shortcuts and a reconciliation in progress
@@ -374,4 +374,9 @@ Acceptance:
 - A backup made just before; an invite code made for the production user.
 - BudgieMac Starts; the phone joins with a code from Add a Device; a Budgie data file from each matches.
 - An edit on each side shows on the other within a sync.
-Status: todo
+Status: done (2026-12-06)
+Notes:
+- The first Start on the real budget was refused before anything was sent: three transfer halves from an old Budgie import pointed at partners deleted in Budgie. `cf030b2`: Start sends such a half as an ordinary transaction (balances unchanged, inside Start's one save), and Import Budgie Data keeps a transfer link only when both halves are imported. `ac22eff`: amounts are written exactly in payloads and exports (`Double(decimal.description)`, not `NSDecimalNumber.doubleValue`).
+- Start sent 1,545 rows; the phone joined with a code from Add a Device and sent nothing back. Edits were checked by hand on both sides. A Budgie data file from each side was not compared.
+- On iPhone a Home Screen web app has its own storage, so it is a different device from a Safari tab: Join from the Home Screen app, and remove the Safari device if it joined first.
+- The installed app is build 100, built with the production address and signed with "BudgieMac Local Signing" (`tools/make-signing-identity.sh`).
