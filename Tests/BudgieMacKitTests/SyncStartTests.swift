@@ -156,6 +156,29 @@ struct SyncStartTests {
         #expect(try a.dirtyCount() == dirtyBefore)
     }
 
+    @Test("A transfer half whose other half is gone is sent as an ordinary transaction; a whole transfer keeps its link")
+    func unlinksLoneTransferHalves() async throws {
+        let server = FakeSyncServer()
+        let a = try connected(server: server)
+        let joint = Account(name: "Joint"), saver = Account(name: "Saver")
+        let lone = Transaction(account: saver, payee: "Transfer", amount: 16000)
+        lone.transferUUID = UUID()
+        let out = Transaction(account: joint, payee: "Savings", amount: -500)
+        let into = Transaction(account: saver, payee: "Savings", amount: 500)
+        out.transferUUID = into.uuid
+        into.transferUUID = out.uuid
+        for model in [joint, saver] { a.context.insert(model) }
+        for model in [lone, out, into] { a.context.insert(model) }
+        try a.context.save()
+
+        try await start(a, server: server)
+        #expect(lone.transferUUID == nil && lone.amount == 16000 && lone.account?.uuid == saver.uuid)
+        #expect(out.transferUUID == into.uuid && into.transferUUID == out.uuid)
+        let sent = try #require(server.entries[key("transactions", lone.uuid)]).envelope.payload
+        #expect(sent["transferTransactionPublicId"] == .null)
+        #expect(a.state.cursor != nil && a.state.cursor != "0")
+    }
+
     @Test("Start is refused before consent, or before this Mac is connected")
     func needsConnection() async throws {
         let server = FakeSyncServer()

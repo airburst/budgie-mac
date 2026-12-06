@@ -126,6 +126,19 @@ struct BudgieImportTests {
         #expect(message.contains("format 2"))
     }
 
+    @Test("A transfer whose other half was deleted in Budgie is imported as an ordinary transaction")
+    func loneTransferHalf() throws {
+        var package = try BudgieImport.read(Self.fixture)
+        let half = try #require(package.transactions.firstIndex { $0.publicId == "00000000-0000-4000-8000-000000000024" })
+        package.transactions[half].deletedAt = "2026-09-02 10:00:00"
+        let container = try BudgieSchema.inMemory()
+        try BudgieImport.replaceAll(in: container.mainContext, with: package)
+        let rows = try container.mainContext.fetch(FetchDescriptor<Transaction>())
+        let out = try #require(rows.first { $0.payee == "Transfer to Rainy Day Saver" })
+        #expect(out.transferUUID == nil && out.amount == -100)
+        #expect(!rows.contains { $0.payee == "Transfer from Everyday Current" })
+    }
+
     @Test("A changed file is refused")
     func damaged() throws {
         let text = String(decoding: Self.fixture, as: UTF8.self).replacingOccurrences(of: "\"amount\":-70.2", with: "\"amount\":-7.2")

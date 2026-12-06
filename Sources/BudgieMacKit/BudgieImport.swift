@@ -149,6 +149,10 @@ public enum BudgieImport {
         }
         summary.categories = categories.count
 
+        // A transfer keeps its link only if the other half is imported too: a
+        // half whose partner was deleted in Budgie becomes an ordinary
+        // transaction (sync can't send a link to a missing row, SPEC 8.6).
+        let importedTransactions = Set(package.transactions.filter { $0.deletedAt == nil && accounts[$0.accountPublicId] != nil }.map(\.publicId))
         for row in package.transactions where row.deletedAt == nil {
             guard let account = accounts[row.accountPublicId] else { continue }
             let transaction = Transaction(account: account, date: Day.parse(row.date) ?? Day.today, payee: row.payee,
@@ -157,7 +161,7 @@ public enum BudgieImport {
             transaction.notes = row.notes
             transaction.cleared = row.cleared
             transaction.reconciled = row.reconciled
-            transaction.transferUUID = row.transferTransactionPublicId.map(uuid)
+            transaction.transferUUID = row.transferTransactionPublicId.flatMap { importedTransactions.contains($0) ? uuid($0) : nil }
             transaction.bankText = row.bankText
             stamp(transaction, row, \.createdAt, \.updatedAt)
             context.insert(transaction)

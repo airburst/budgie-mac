@@ -50,6 +50,8 @@ public struct SyncStartPreparation: Equatable, Sendable {
     public var markedRows = 0
     /// Deleted rows left unsent on this Mac.
     public var unsentDeletedRows = 0
+    /// Transfer halves whose other half was gone, kept as ordinary transactions.
+    public var unlinkedTransfers = 0
 }
 
 @MainActor
@@ -88,6 +90,7 @@ public enum SyncStart {
     public static func prepare(in context: ModelContext, tracker: SyncTracker, now: Date = .now) throws -> SyncStartPreparation {
         try tracker.engineWrite(in: context) { () throws -> SyncStartPreparation in
             var result = SyncStartPreparation()
+            result.unlinkedTransfers = try unlinkLoneTransfers(in: context)
             let refs = SyncReferences(context: context)
             for table in SyncTables.all {
                 for row in refs.all(table: table.tbl) {
@@ -119,6 +122,25 @@ public enum SyncStart {
             state?.lastError = nil
             return result
         }
+    }
+
+    /// A transfer half whose other half is neither a row nor a deleted-row
+    /// record (older imports kept the link to a half deleted in Budgie)
+    /// can't be sent: SPEC 8.6 forbids a link to a missing row. It becomes an
+    /// ordinary transaction; no amount or balance changes. Returns how many.
+    static func unlinkLoneTransfers(in context: ModelContext) throws -> Int {
+        let linked = try context.fetch(FetchDescriptor<Transaction>(predicate: #Predicate { $0.transferUUID != nil }))
+        guard !linked.isEmpty else { return 0 }
+        var known = Set(try context.fetch(FetchDescriptor<Transaction>()).map(\.uuid))
+        for record in try context.fetch(FetchDescriptor<SyncDeletedRow>()) where record.tableName == "transactions" {
+            known.insert(record.uuid)
+        }
+        var unlinked = 0
+        for transaction in linked where !known.contains(transaction.transferUUID!) {
+            transaction.transferUUID = nil
+            unlinked += 1
+        }
+        return unlinked
     }
 
     /// Marks dirty (and unsealed, so it is sealed before the push) every
