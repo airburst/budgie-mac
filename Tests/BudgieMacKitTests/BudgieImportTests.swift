@@ -198,6 +198,10 @@ struct BudgieExportTests {
         #expect(BudgieExport.JSON.number(Decimal(string: "70.20")!) == "70.2")
         #expect(BudgieExport.JSON.number(Decimal(string: "-1150")!) == "-1150")
         #expect(BudgieExport.JSON.number(Decimal(string: "0.1")!) == "0.1")
+        // NSDecimalNumber.doubleValue gives -81.02000000000001 and -18.990000000000002 for these.
+        for text in ["-81.02", "-18.99", "12850.4", "-250.75", "2345.67", "0.07", "1234567.89"] {
+            #expect(BudgieExport.JSON.number(Decimal(string: text)!) == text)
+        }
         #expect(BudgieExport.JSON.quote("Café \"A\"\n") == "\"Café \\\"A\\\"\\n\"")
     }
 }

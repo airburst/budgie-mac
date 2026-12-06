@@ -139,8 +139,10 @@ public enum BudgieExport {
         }
 
         /// JavaScript prints the shortest form of the double: 70.2, 1150, -0.1.
+        /// The double comes from the decimal's text: `NSDecimalNumber.doubleValue`
+        /// is inexact (-81.02 gives -81.02000000000001).
         static func number(_ value: Decimal) -> String {
-            let double = NSDecimalNumber(decimal: value).doubleValue
+            let double = Double(value.description) ?? NSDecimalNumber(decimal: value).doubleValue
             if double == double.rounded(), abs(double) < 1e15 { return String(Int64(double)) }
             return "\(double)"
         }
