@@ -1,5 +1,10 @@
 # BudgieMac changelog
 
+## 1.4.0
+
+- A payee remembers the category and amount you last saved for it, as in Budgie; Undo puts the old ones back (S-081)
+- Picking a payee replaces the category and amount already in the sheet, as in Budgie (S-082)
+
 ## 1.3.0
 
 - Sync your budget with Budgie on your phone: Turn On Sync… in Settings > Sync, then Start Sync to upload this Mac's budget, or Join to take the cloud's (S-073 to S-075)
