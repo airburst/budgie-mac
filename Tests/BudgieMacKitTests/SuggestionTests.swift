@@ -34,7 +34,7 @@ struct SuggestionTests {
         #expect(Suggestions.payees(all, matching: " ").isEmpty)
     }
 
-    @Test("With autofill on, a payee fills only the empty category and amount")
+    @Test("With autofill on, a payee's category and amount replace what was typed")
     func autofillOn() {
         let groceries = Category(name: "Groceries")
         let payee = Payee(name: "Corner Grocer", category: groceries, amount: Decimal(string: "-70.2"))
@@ -47,7 +47,14 @@ struct SuggestionTests {
         typed.category = other
         typed.deposit = "5"
         typed.fill(from: payee, autofill: true, locale: uk)
-        #expect(typed.category === other && typed.deposit == "5" && typed.withdrawal.isEmpty)
+        #expect(typed.category === groceries && typed.withdrawal == "70.20" && typed.deposit.isEmpty)
+
+        // A payee without defaults leaves what was typed.
+        var kept = TransactionDraft()
+        kept.category = other
+        kept.deposit = "5"
+        kept.fill(from: Payee(name: "Nobody"), autofill: true, locale: uk)
+        #expect(kept.category === other && kept.deposit == "5" && kept.withdrawal.isEmpty)
     }
 
     @Test("With autofill off, only the name fills in")

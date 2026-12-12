@@ -36,15 +36,16 @@ public enum Suggestions {
 }
 
 public extension TransactionDraft {
-    /// S-013: picking a payee. With autofill on, its default category and
-    /// amount fill in, but only fields that are still empty.
+    /// S-013, S-082: picking a payee. With autofill on, its default category
+    /// and amount replace what the sheet has, as in Budgie. A payee with no
+    /// category or amount leaves that field as it is.
     mutating func fill(from payee: Payee, autofill: Bool, locale: Locale = .current) {
         self.payee = payee.name
         guard autofill else { return }
-        if category == nil { category = payee.category }
-        if withdrawal.isEmpty, deposit.isEmpty, let amount = payee.amount, amount != 0 {
+        if let category = payee.category { self.category = category }
+        if let amount = payee.amount, amount != 0 {
             let text = abs(amount).formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(locale))
-            if amount < 0 { withdrawal = text } else { deposit = text }
+            if amount < 0 { withdrawal = text; deposit = "" } else { deposit = text; withdrawal = "" }
         }
     }
 }

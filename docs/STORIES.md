@@ -389,3 +389,12 @@ Acceptance:
 - [self] Editing a transaction's category and amount changes what the next transaction for that payee fills in; Undo Edit Transaction puts them back.
 - QIF imports and auto-posted schedules leave payee defaults alone.
 Status: done (`PayeeEditing.remember`, called from Add and Edit Transaction, Record, and saving a schedule; Budgie does the same in `upsertPayee`)
+
+### S-082 Picking a payee replaces the category and amount, as in Budgie
+As the user, picking a payee fills in its category and amount even when the sheet already has some, so I don't have to clear them first.
+Depends: S-081
+Acceptance:
+- [unit] With autofill on, a payee's category and amount replace the sheet's; a withdrawal clears the deposit and the other way round.
+- [unit] A payee with no category or amount leaves that field as it is.
+- [self] The next transaction for a payee fills in the category and amount last saved for it.
+Status: done
