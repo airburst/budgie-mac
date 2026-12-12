@@ -96,6 +96,23 @@ enum SelfTest {
                 check("editing the amount updates the account total", Money.totals([wallet]).first?.amount == -10)
                 undoEdit.undo()
                 check("Undo Edit Transaction puts the amount back", kept.amount == Decimal(string: "-3.40")!)
+                // S-081: changing the category and amount teaches the payee's defaults, and Undo puts them back.
+                let cafe = (try? context.fetch(FetchDescriptor<Payee>()))?.first { $0.name == "Self-test Café" }
+                let treat = Category(name: "Self-test Treats")
+                context.insert(treat)
+                var recategorized = TransactionDraft(kept)
+                recategorized.category = treat
+                recategorized.withdrawal = "4.10"
+                let undoDefaults = UndoManager()
+                try? model.edit(kept, with: recategorized, undoManager: undoDefaults)
+                check("saving a new category and amount makes them the payee's defaults",
+                      cafe?.category === treat && cafe?.amount == Decimal(string: "-4.10")!)
+                var next = TransactionDraft()
+                if let cafe { next.fill(from: cafe, autofill: true, locale: Locale(identifier: "en_US_POSIX")) }
+                check("the next transaction for the payee fills in the new ones", next.category === treat && next.withdrawal == "4.10")
+                undoDefaults.undo()
+                check("Undo Edit Transaction puts the payee's defaults back", cafe?.category == nil && cafe?.amount == Decimal(string: "-3.40")!)
+                context.delete(treat)
                 context.delete(kept)
             }
             // S-008: deleting asks nothing and Undo restores it.

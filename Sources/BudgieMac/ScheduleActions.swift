@@ -19,6 +19,10 @@ extension AppModel {
             }
             undoManager?.setActionName("Add Scheduled Transaction")
         }
+        // S-081: the payee remembers this category and amount for next time.
+        if let amount = try? draft.amount().get() {
+            PayeeEditing.remember(draft.payee, category: draft.category, amount: amount, in: context)
+        }
         try? context.save()
     }
 
@@ -31,7 +35,10 @@ extension AppModel {
 
     /// S-028: records the sheet's transaction and moves the schedule on.
     func record(_ schedule: ScheduledTransaction, as draft: TransactionDraft) throws(TransactionDraft.Problem) {
-        try Scheduling.record(schedule, as: draft, in: container.mainContext)
+        if let transaction = try Scheduling.record(schedule, as: draft, in: container.mainContext) {
+            // S-081: the payee remembers this category and amount for next time.
+            PayeeEditing.remember(transaction.payee, category: transaction.category, amount: transaction.amount, in: container.mainContext)
+        }
         try? container.mainContext.save()
         // A reconcile under way picks up the new row and tries to match again.
         for account in [schedule.account, schedule.transferToAccount].compactMap(\.self) { rematchReconcile(account) }

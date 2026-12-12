@@ -380,3 +380,12 @@ Notes:
 - Start sent 1,545 rows; the phone joined with a code from Add a Device and sent nothing back. Edits were checked by hand on both sides. A Budgie data file from each side was not compared.
 - On iPhone a Home Screen web app has its own storage, so it is a different device from a Safari tab: Join from the Home Screen app, and remove the Safari device if it joined first.
 - The installed app is build 100, built with the production address and signed with "BudgieMac Local Signing" (`tools/make-signing-identity.sh`).
+
+### S-081 A payee remembers the category and amount I last saved
+As the user, when I save a transaction for a payee with a different category or amount, the next one for that payee fills in the new ones, as in Budgie.
+Acceptance:
+- [unit] Saving a transaction or schedule you entered makes its category and amount the payee's defaults, replacing the old ones; no category and a zero amount clear them; a new name becomes a payee with them.
+- [unit] Undo puts the payee's old defaults back.
+- [self] Editing a transaction's category and amount changes what the next transaction for that payee fills in; Undo Edit Transaction puts them back.
+- QIF imports and auto-posted schedules leave payee defaults alone.
+Status: done (`PayeeEditing.remember`, called from Add and Edit Transaction, Record, and saving a schedule; Budgie does the same in `upsertPayee`)

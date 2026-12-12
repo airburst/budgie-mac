@@ -61,4 +61,38 @@ struct PayeeTests {
         #expect(transaction.payee == "Corner Grocer")
         #expect(try context.fetchCount(FetchDescriptor<Payee>()) == 0)
     }
+
+    // S-081
+    @Test("Saving makes the category and amount the payee's defaults, replacing older ones")
+    func rememberReplaces() throws {
+        let (payee, _) = setUp()
+        let food = Category(name: "Food"), treats = Category(name: "Treats")
+        context.insert(food); context.insert(treats)
+        payee.category = food
+        let before = PayeeEditing.remember("corner  grocer", category: treats, amount: -12.5, in: context)
+        #expect(payee.category === treats && payee.amount == Decimal(string: "-12.5")!)
+        #expect(try context.fetchCount(FetchDescriptor<Payee>()) == 1)
+        before?.restore(in: context)
+        #expect(payee.category === food && payee.amount == -70)
+    }
+
+    @Test("No category and a zero amount clear the defaults; the same values change nothing")
+    func rememberClears() throws {
+        let (payee, _) = setUp()
+        #expect(PayeeEditing.remember("Corner Grocer", category: nil, amount: -70, in: context) == nil)
+        PayeeEditing.remember("Corner Grocer", category: nil, amount: 0, in: context)
+        #expect(payee.category == nil && payee.amount == nil)
+    }
+
+    @Test("A new name becomes a payee with these defaults; Undo removes it")
+    func rememberAdds() throws {
+        let food = Category(name: "Food")
+        context.insert(food)
+        let added = PayeeEditing.remember("Baker", category: food, amount: -3, in: context)
+        let payee = try #require(added?.payee)
+        #expect(added?.wasNew == true && payee.name == "Baker" && payee.category === food && payee.amount == -3)
+        added?.restore(in: context)
+        try context.save()
+        #expect(try context.fetchCount(FetchDescriptor<Payee>()) == 0)
+    }
 }

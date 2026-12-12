@@ -26,6 +26,8 @@ extension AppModel {
         // S-024: a row added while reconciling arrives ticked.
         let tick = reconcileFor == account.uuid && transaction.date <= (account.pendingReconcileDate ?? .distantPast)
         if tick { transaction.cleared = true }
+        // S-081: the payee remembers this category and amount for next time.
+        let payeeBefore = PayeeEditing.remember(transaction.payee, category: transaction.category, amount: transaction.amount, in: context)
         try? context.save()
         // After the save: saving swaps a new row's temporary id for its permanent one.
         if tick { reconcileTicked.insert(transaction.persistentModelID) }
@@ -35,6 +37,7 @@ extension AppModel {
             // The other half of a transfer goes too, unless it was there before.
             if let completion { Transfers.undo(completion, of: transaction, in: context) }
             context.delete(transaction)
+            payeeBefore?.restore(in: context)
             try? context.save()
         }
         undoManager?.setActionName("Add Transaction")
@@ -55,8 +58,11 @@ extension AppModel {
         let completion = Transfers.complete(transaction, in: context)
         // S-063: changing an imported transaction teaches the next import.
         let relearned = ImportRuleBook(context: context).relearn(transaction, was: payeeBefore, categoryBefore)
+        // S-081: the payee remembers this category and amount for next time.
+        let defaultsBefore = PayeeEditing.remember(transaction.payee, category: transaction.category, amount: transaction.amount, in: context)
         try? context.save()
         undoManager?.registerUndo(withTarget: self) { _ in
+            defaultsBefore?.restore(in: context)
             if relearned { ImportRuleBook(context: context).unlearn(transaction, was: payeeBefore, categoryBefore) }
             if let completion { Transfers.undo(completion, of: transaction, in: context) }
             before.restore(transaction, in: context)

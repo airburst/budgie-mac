@@ -71,3 +71,49 @@ public enum PayeeEditing {
         return payee
     }
 }
+
+/// S-081: a payee's defaults follow what you last saved for it, as in Budgie.
+/// Saving a transaction or schedule you entered makes its category and amount
+/// the payee's defaults (no category and a zero amount clear them).
+/// Imports and auto-posting leave defaults alone.
+public struct PayeeDefaults {
+    public let payee: Payee
+    public let wasNew: Bool
+    let category: Category?
+    let amount: Decimal?
+
+    /// Undo: puts back what the payee had, or removes a payee the save added.
+    public func restore(in context: ModelContext) {
+        if wasNew {
+            context.delete(payee)
+        } else {
+            payee.category = category
+            payee.amount = amount
+            payee.updatedAt = .now
+        }
+    }
+}
+
+public extension PayeeEditing {
+    /// Remembers `category` and `amount` for the payee named `name`, adding it
+    /// if there is none. Returns what to put back for Undo, or nil when
+    /// nothing changed.
+    @discardableResult
+    static func remember(_ name: String, category: Category?, amount: Decimal, in context: ModelContext) -> PayeeDefaults? {
+        let name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !name.isEmpty else { return nil }
+        let amount: Decimal? = amount == 0 ? nil : amount
+        let all = (try? context.fetch(FetchDescriptor<Payee>())) ?? []
+        guard let payee = all.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            let payee = Payee(name: name, category: category, amount: amount)
+            context.insert(payee)
+            return PayeeDefaults(payee: payee, wasNew: true, category: nil, amount: nil)
+        }
+        guard payee.category !== category || payee.amount != amount else { return nil }
+        let before = PayeeDefaults(payee: payee, wasNew: false, category: payee.category, amount: payee.amount)
+        payee.category = category
+        payee.amount = amount
+        payee.updatedAt = .now
+        return before
+    }
+}
