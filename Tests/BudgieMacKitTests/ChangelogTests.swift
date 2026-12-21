@@ -21,8 +21,14 @@ struct ChangelogTests {
         """)
         #expect(log.releases == [
             .init(version: "1.4.1", changes: ["The window opens on the start page", "A long change that wraps onto a second line"]),
-            .init(version: "1.4.0", changes: ["Payees remember their category (S-081)"]),
+            .init(version: "1.4.0", changes: ["Payees remember their category"]),
         ])
+    }
+
+    @Test("Leaves out story numbers")
+    func stories() {
+        let log = Changelog("## 1.3.0\n- Sync with your phone (S-073 to S-075)\n- Add a device (S-077)\n- Rules (S-060, S-061)\n- Exact amounts (-81.02)\n")
+        #expect(log.releases.first?.changes == ["Sync with your phone", "Add a device", "Rules", "Exact amounts (-81.02)"])
     }
 
     @Test("Ignores text before the first release")
