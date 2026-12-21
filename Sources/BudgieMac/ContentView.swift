@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -40,6 +41,7 @@ struct ContentView: View {
             // S-052: the chosen appearance, before sync can hold things up
             // (the start page is set when the model is made).
             if !Snapshot.requested { model.applyAppearance() }
+            AboutPanel.openWindowAction = openWindow
             SeedData.insertIfRequested(into: model)
             // S-015: a first launch with no data gets Budgie's default categories.
             if DefaultCategories.seedIfEmpty(model.container.mainContext) > 0 { try? model.container.mainContext.save() }

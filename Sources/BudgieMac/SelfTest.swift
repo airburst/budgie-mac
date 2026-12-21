@@ -720,6 +720,17 @@ enum SelfTest {
                 check("\(title) is off with no account open", item(title)?.isEnabled == false)
             }
 
+            // S-058: Help > What's New opens a window with this version's notes, not the Markdown file.
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+            let notes = AboutPanel.changelog.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map(Changelog.init)
+            check("What's New has notes for \(version)", notes?.releases.first?.version == version && notes?.releases.first?.changes.isEmpty == false,
+                  "first is \(notes?.releases.first?.version ?? "nothing")")
+            item("What's New in BudgieMac").map { $0.menu?.performActionForItem(at: $0.menu!.index(of: $0)) }
+            try? await Task.sleep(for: .seconds(1))
+            let whatsNew = NSApp.windows.first { $0.isVisible && $0.title == "What's New in BudgieMac" }
+            check("Help > What's New opens the What's New window", whatsNew != nil)
+            whatsNew?.close()
+
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)
         }

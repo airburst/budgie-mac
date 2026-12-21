@@ -257,15 +257,27 @@ enum Snapshot {
                 await captureImport(model: model, dir: dir)
             }
             if only == nil || only?.contains("about") == true {
+                // The About panel stays open while the mode changes: closed, it doesn't come back.
+                AboutPanel.show()
                 for mode in ["light", "dark"] {
                     NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
-                    AboutPanel.show()
                     try? await Task.sleep(for: .seconds(1))
-                    if let panel = NSApp.windows.first(where: { $0.isVisible && !$0.canBecomeMain && !$0.isSheet && $0.frame.width < 600 }) {
-                        capture(to: "\(dir)/about-\(mode).png", window: panel)
-                        panel.close()
+                    guard let panel = NSApp.windows.first(where: { $0.isVisible && !$0.canBecomeMain && !$0.isSheet && $0.frame.width < 600 }) else {
+                        print("SNAPSHOT: no About panel")
+                        break
+                    }
+                    capture(to: "\(dir)/about-\(mode).png", window: panel)
+                    // S-058: What's New, opened by the About panel's link as a click opens it.
+                    AboutPanel.creditsView()?.clicked(onLink: AboutPanel.releasesURL, at: 0)
+                    try? await Task.sleep(for: .seconds(1))
+                    if let whatsNew = NSApp.windows.first(where: { $0.isVisible && $0.title.hasPrefix("What's New") }) {
+                        capture(to: "\(dir)/whats-new-\(mode).png", window: whatsNew)
+                        whatsNew.close()
+                    } else {
+                        print("SNAPSHOT: the What's New link did not open its window")
                     }
                 }
+                NSApp.windows.first { $0.isVisible && !$0.canBecomeMain && !$0.isSheet && $0.frame.width < 600 }?.close()
             }
             if only == nil || only?.contains("settings") == true {
                 let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }

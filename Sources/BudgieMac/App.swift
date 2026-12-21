@@ -31,6 +31,15 @@ struct BudgieMacApp: App {
         .windowToolbarStyle(.unified)
         .commands { AppCommands(model: model) }
 
+        // S-058: the release notes, from About's What's New link and the Help menu.
+        Window("What's New in BudgieMac", id: WhatsNewView.windowID) {
+            WhatsNewView()
+                .themed()
+        }
+        .defaultSize(width: 520, height: 600)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+
         Settings {
             SettingsView()
                 .environment(model)

@@ -17,7 +17,7 @@ struct AppCommands: Commands {
             Button("Check for Updates…") { UpdateChecker.shared.checkNow() }
         }
         CommandGroup(replacing: .help) {
-            Button("What's New in BudgieMac") { AboutPanel.openChangelog() }
+            Button("What's New in BudgieMac") { AboutPanel.openWhatsNew() }
         }
 
         CommandGroup(replacing: .newItem) {
