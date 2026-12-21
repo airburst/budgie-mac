@@ -37,6 +37,9 @@ struct ContentView: View {
             ToolbarItem(placement: .status) { SyncStatusItem() }
         }
         .task {
+            // S-052: the chosen appearance, before sync can hold things up
+            // (the start page is set when the model is made).
+            if !Snapshot.requested { model.applyAppearance() }
             SeedData.insertIfRequested(into: model)
             // S-015: a first launch with no data gets Budgie's default categories.
             if DefaultCategories.seedIfEmpty(model.container.mainContext) > 0 { try? model.container.mainContext.save() }
@@ -47,11 +50,6 @@ struct ContentView: View {
             await model.startSyncing()
             // S-033: auto-post scheduled transactions that are due.
             model.autoPostScheduled()
-            // S-052: the chosen appearance and start page.
-            if !Snapshot.requested {
-                model.applyAppearance()
-                if !SelfTest.requested { model.openStartPage() }
-            }
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
         }

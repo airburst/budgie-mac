@@ -125,6 +125,8 @@ final class AppModel {
         self.container = container
         syncTracker = SyncTracker(context: container.mainContext)
         AppModel.current = self
+        // S-052: the start page is the window's first paint, not a switch after sync.
+        if !Snapshot.requested && !SelfTest.requested { openStartPage() }
     }
 
     /// The selected rows in the open register.
