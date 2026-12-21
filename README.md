@@ -69,6 +69,7 @@ with `gh`.
 bun run release                  # recommends a level from the commits, then asks
 bun run release minor            # or major / patch: skips the question
 bun run release patch --dry-run  # everything up to the zip; nothing committed or published
+bun run release patch --yes      # no questions: uses the notes as shown and publishes (needs a level)
 ```
 
 `tools/release.ts`:

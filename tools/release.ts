@@ -2,8 +2,10 @@
 // Releases BudgieMac from this Mac: checks, version bump, tests, build, zip,
 // then a tag on main and a GitHub Release with the zip attached.
 //
-// Usage: bun run release [major|minor|patch] [--dry-run]
+// Usage: bun run release [major|minor|patch] [--dry-run] [--yes]
 //   With no level it recommends one from the commits since the last tag and asks.
+//   --yes answers every question for a run with no one at the keyboard: it uses
+//   the notes as shown and goes ahead. It needs a level, so it never guesses one.
 //   --dry-run does everything up to the zip, then puts the version files back:
 //   nothing is committed, tagged, pushed or published.
 import { $ } from "bun";
@@ -32,12 +34,16 @@ const versionPattern = /(<key>CFBundleShortVersionString<\/key><string>)([^<]+)(
 
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
-  console.log("Usage: bun run release [major|minor|patch] [--dry-run]");
+  console.log("Usage: bun run release [major|minor|patch] [--dry-run] [--yes]");
   process.exit(0);
 }
 const dryRun = args.includes("--dry-run");
+const yes = args.includes("--yes") || args.includes("-y");
+const unknown = args.filter((a) => a.startsWith("-") && !["--dry-run", "--yes", "-y"].includes(a));
+if (unknown.length) fail(`Unknown option ${unknown.join(", ")}. Run with --help.`);
 const levelArg = args.find((a) => !a.startsWith("-"));
 if (levelArg && !levels.includes(levelArg as Level)) fail(`Unknown level "${levelArg}": use major, minor or patch.`);
+if (yes && !levelArg) fail("--yes needs a level: bun run release patch --yes (or minor, major).");
 
 // The SwiftUI and SwiftData macro plugins ship with Xcode, not the Command Line Tools.
 if (!process.env.DEVELOPER_DIR && (await $`xcode-select -p`.text()).trim().endsWith("CommandLineTools")
@@ -98,6 +104,7 @@ const hasSection = section(changelog, next) !== undefined;
 for (;;) {
   console.log(`\nRelease notes for ${next}${hasSection ? " (from CHANGELOG.md)" : " (drafted from commits, added to CHANGELOG.md)"}:\n`);
   console.log(notes.replace(/^/gm, "  "));
+  if (yes) break;
   const answer = (prompt("\nUse these notes? [Y]es, [e]dit, [n]o") ?? "").trim().toLowerCase();
   if (answer === "" || answer === "y" || answer === "yes") break;
   if (answer === "n" || answer === "no") fail("Stopped. Nothing was changed.");
@@ -105,7 +112,8 @@ for (;;) {
 }
 
 const verb = dryRun ? "Dry run: test, build and zip" : "Test, build, commit, tag, push and publish";
-if (!/^y(es)?$/i.test((prompt(`\n${verb} v${next}? [y/N]`) ?? "").trim())) fail("Stopped. Nothing was changed.");
+if (yes) console.log(`\n${verb} v${next} (--yes).`);
+else if (!/^y(es)?$/i.test((prompt(`\n${verb} v${next}? [y/N]`) ?? "").trim())) fail("Stopped. Nothing was changed.");
 
 // 4. Write the version and notes; put them back if anything fails before the commit.
 const newChangelog = changelog.replace(new RegExp(`^## ${escape(next)}\\s*\\n[\\s\\S]*?(?=^## |$(?![\\s\\S]))`, "m"), "")
