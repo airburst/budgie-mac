@@ -1,5 +1,9 @@
 # BudgieMac changelog
 
+## 1.4.2
+
+- What's New, in the About panel and the Help menu, shows the release notes in a BudgieMac window instead of opening a file in another app
+
 ## 1.4.1
 
 - The window opens on the start page chosen in Settings, with no flash of All Accounts first
