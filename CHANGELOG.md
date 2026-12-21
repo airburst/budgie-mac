@@ -1,5 +1,9 @@
 # BudgieMac changelog
 
+## 1.4.1
+
+- The window opens on the start page chosen in Settings, with no flash of All Accounts first
+
 ## 1.4.0
 
 - A payee remembers the category and amount you last saved for it, as in Budgie; Undo puts the old ones back (S-081)
