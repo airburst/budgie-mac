@@ -25,6 +25,10 @@ public struct TransactionDraft {
     public var cleared = false
     /// S-014: the other account of a transfer. Withdrawals go to it, deposits come from it.
     public var transferAccount: Account?
+    /// The payee the sheet opened with. Loading a transaction, a schedule or
+    /// an adjustment sets the payee too, and that must never fill in the
+    /// payee's defaults over the values that were loaded.
+    public var openedPayee = ""
 
     public init(date: Date = Day.today) {
         self.date = date
@@ -34,6 +38,7 @@ public struct TransactionDraft {
     public init(_ transaction: Transaction, locale: Locale = .current) {
         date = transaction.date
         payee = transaction.payee
+        openedPayee = transaction.payee
         category = transaction.category
         let text = abs(transaction.amount).formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(locale))
         if transaction.amount < 0 { withdrawal = text } else { deposit = text }

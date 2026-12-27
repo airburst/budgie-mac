@@ -48,6 +48,17 @@ public extension TransactionDraft {
             if amount < 0 { withdrawal = text; deposit = "" } else { deposit = text; withdrawal = "" }
         }
     }
+
+    /// The Payee field changed. When it now names a known payee other than
+    /// the one the sheet opened with, that payee's defaults fill in. Returns
+    /// whether they did.
+    @discardableResult
+    mutating func payeeChanged(in payees: [Payee], autofill: Bool, locale: Locale = .current) -> Bool {
+        guard payee != openedPayee,
+              let match = Suggestions.payee(named: payee, in: payees), match.name == payee else { return false }
+        fill(from: match, autofill: autofill, locale: locale)
+        return true
+    }
 }
 
 public extension Transaction {

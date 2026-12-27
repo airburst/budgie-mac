@@ -110,6 +110,11 @@ enum SelfTest {
                 var next = TransactionDraft()
                 if let cafe { next.fill(from: cafe, autofill: true, locale: Locale(identifier: "en_US_POSIX")) }
                 check("the next transaction for the payee fills in the new ones", next.category === treat && next.withdrawal == "4.10")
+                // Opening Edit Transaction loads the payee; that must not fill in the payee's defaults.
+                var reopened = TransactionDraft(kept, locale: Locale(identifier: "en_US_POSIX"))
+                reopened.withdrawal = "99.00"
+                if let cafe { reopened.payeeChanged(in: [cafe], autofill: true, locale: Locale(identifier: "en_US_POSIX")) }
+                check("editing a transaction keeps its amount, not the payee's default", reopened.withdrawal == "99.00")
                 undoDefaults.undo()
                 check("Undo Edit Transaction puts the payee's defaults back", cafe?.category == nil && cafe?.amount == Decimal(string: "-3.40")!)
                 context.delete(treat)

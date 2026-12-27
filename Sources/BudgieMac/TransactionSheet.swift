@@ -59,10 +59,10 @@ struct TransactionSheet: View {
                             Text(payee.name).textInputCompletion(payee.name)
                         }
                     }
-                    .onChange(of: draft.payee) { _, name in
-                        if let payee = Suggestions.payee(named: name, in: payees), payee.name == name {
-                            draft.fill(from: payee, autofill: preferences.first?.autofillPayees ?? true)
-                            if let category = draft.category { categoryText = category.path }
+                    .onChange(of: draft.payee) {
+                        if draft.payeeChanged(in: payees, autofill: preferences.first?.autofillPayees ?? true),
+                           let category = draft.category {
+                            categoryText = category.path
                         }
                     }
                 // S-012: type part of a category; matches show "Parent > Child".
@@ -145,6 +145,8 @@ struct TransactionSheet: View {
                 if amount < 0 { draft.withdrawal = text } else { draft.deposit = text }
                 draft.cleared = true
             }
+            // Whatever was loaded stays; only a payee picked from here fills in defaults.
+            draft.openedPayee = draft.payee
             categoryText = draft.category?.path ?? ""
             payeeFocused = true
         }

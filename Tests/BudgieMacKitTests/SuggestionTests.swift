@@ -57,6 +57,24 @@ struct SuggestionTests {
         #expect(kept.category === other && kept.deposit == "5" && kept.withdrawal.isEmpty)
     }
 
+    @Test("Editing a transaction keeps its own amount and category, not the payee's defaults")
+    func editKeepsLoadedValues() {
+        let xmas = Category(name: "Xmas"), savings = Category(name: "Savings")
+        let lysa = Payee(name: "Lysa", category: xmas, amount: -25)
+        let transaction = Transaction(account: nil, payee: "Lysa", amount: Decimal(string: "2653.93")!, category: savings)
+        var draft = TransactionDraft(transaction, locale: uk)
+        let filledOnOpen = draft.payeeChanged(in: [lysa], autofill: true, locale: uk)
+        #expect(!filledOnOpen)
+        #expect(draft.deposit == "2653.93" && draft.withdrawal.isEmpty && draft.category === savings)
+
+        // Picking a different payee still fills in its defaults.
+        let grocer = Payee(name: "Corner Grocer", amount: -70)
+        draft.payee = "Corner Grocer"
+        let filledOnPick = draft.payeeChanged(in: [lysa, grocer], autofill: true, locale: uk)
+        #expect(filledOnPick)
+        #expect(draft.withdrawal == "70.00" && draft.deposit.isEmpty)
+    }
+
     @Test("With autofill off, only the name fills in")
     func autofillOff() {
         let payee = Payee(name: "Corner Grocer", category: Category(name: "Groceries"), amount: -70)
