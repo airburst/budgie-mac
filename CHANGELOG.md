@@ -1,5 +1,10 @@
 # BudgieMac changelog
 
+## 1.4.3
+
+- Edit Transaction shows the transaction's own amount and category, instead of the payee's saved ones
+- An Auto Balance adjustment keeps the reconcile difference when you pick another payee
+
 ## 1.4.2
 
 - What's New, in the About panel and the Help menu, shows the release notes in a BudgieMac window instead of opening a file in another app
