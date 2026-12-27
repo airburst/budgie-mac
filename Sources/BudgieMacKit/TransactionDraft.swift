@@ -29,6 +29,9 @@ public struct TransactionDraft {
     /// an adjustment sets the payee too, and that must never fill in the
     /// payee's defaults over the values that were loaded.
     public var openedPayee = ""
+    /// S-023: an Auto Balance adjustment's amount is the reconcile
+    /// difference, so a payee's default amount never replaces it.
+    public var keepsAmount = false
 
     public init(date: Date = Day.today) {
         self.date = date

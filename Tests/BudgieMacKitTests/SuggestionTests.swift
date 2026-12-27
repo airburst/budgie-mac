@@ -75,6 +75,21 @@ struct SuggestionTests {
         #expect(draft.withdrawal == "70.00" && draft.deposit.isEmpty)
     }
 
+    @Test("An adjustment keeps its amount when another payee is picked")
+    func adjustmentKeepsAmount() {
+        let fees = Category(name: "Bank Fees")
+        let bank = Payee(name: "Bank", category: fees, amount: -25)
+        var draft = TransactionDraft()
+        draft.payee = "Reconciliation adjustment"
+        draft.deposit = "2887.22"
+        draft.openedPayee = draft.payee
+        draft.keepsAmount = true
+        draft.payee = "Bank"
+        let filled = draft.payeeChanged(in: [bank], autofill: true, locale: uk)
+        #expect(filled && draft.category === fees)
+        #expect(draft.deposit == "2887.22" && draft.withdrawal.isEmpty)
+    }
+
     @Test("With autofill off, only the name fills in")
     func autofillOff() {
         let payee = Payee(name: "Corner Grocer", category: Category(name: "Groceries"), amount: -70)

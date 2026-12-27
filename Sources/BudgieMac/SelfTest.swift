@@ -115,6 +115,11 @@ enum SelfTest {
                 reopened.withdrawal = "99.00"
                 if let cafe { reopened.payeeChanged(in: [cafe], autofill: true, locale: Locale(identifier: "en_US_POSIX")) }
                 check("editing a transaction keeps its amount, not the payee's default", reopened.withdrawal == "99.00")
+                var adjustment = TransactionDraft()
+                adjustment.deposit = "12.34"
+                adjustment.keepsAmount = true
+                if let cafe { adjustment.fill(from: cafe, autofill: true, locale: Locale(identifier: "en_US_POSIX")) }
+                check("an Auto Balance adjustment keeps its amount when a payee is picked", adjustment.deposit == "12.34" && adjustment.withdrawal.isEmpty)
                 undoDefaults.undo()
                 check("Undo Edit Transaction puts the payee's defaults back", cafe?.category == nil && cafe?.amount == Decimal(string: "-3.40")!)
                 context.delete(treat)

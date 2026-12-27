@@ -144,6 +144,7 @@ struct TransactionSheet: View {
                 let text = abs(amount).formatted(.number.precision(.fractionLength(2)).grouping(.never))
                 if amount < 0 { draft.withdrawal = text } else { draft.deposit = text }
                 draft.cleared = true
+                draft.keepsAmount = true
             }
             // Whatever was loaded stays; only a payee picked from here fills in defaults.
             draft.openedPayee = draft.payee
